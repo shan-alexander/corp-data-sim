@@ -1,0 +1,24 @@
+# Lesson 1. Staging is given. The transform and the dimensions are the exercise.
+# Writes hbl_lesson_prod_mart_01 under runs/harborline/lessons/01.
+name: harborline_lesson_01
+version: "0.1.0"
+models_dir: models
+target_path: $lesson/mart
+
+roots:
+  bronze: ../../../runs/harborline/raw
+  lesson: ../../../runs/harborline/lessons/01
+
+layers:
+  staging:
+    path: models/staging
+    target_path: $lesson/stage
+    default_format: parquet
+  transforms:
+    path: models/transforms
+    target_path: $lesson/transform
+    default_format: parquet
+  marts:
+    path: models/marts
+    target_path: $lesson/mart
+    default_format: parquet

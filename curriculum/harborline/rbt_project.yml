@@ -1,0 +1,24 @@
+# Finished Harborline project. Lesson 1 materializes people and account history.
+# Run from the repo root: corp-data-sim project run
+name: harborline
+version: "0.1.0"
+models_dir: models
+target_path: $mart/mart
+
+roots:
+  bronze: ../../runs/harborline/raw
+  mart: ../../runs/harborline/mart/hbl_analytics_prod_mart
+
+layers:
+  staging:
+    path: models/staging
+    target_path: $mart/stage
+    default_format: parquet
+  transforms:
+    path: models/transforms
+    target_path: $mart/transform
+    default_format: parquet
+  marts:
+    path: models/marts
+    target_path: $mart/mart
+    default_format: parquet

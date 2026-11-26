@@ -1,0 +1,7 @@
+/target
+
+# rustbrain local index
+.brain/
+
+# Generated company runs
+/runs/

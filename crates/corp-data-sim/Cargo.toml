@@ -1,0 +1,9 @@
+[package]
+name = "corp-data-sim"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cds-snowflake = { path = "../cds-snowflake" }
+cds-world = { path = "../cds-world" }
