@@ -7,7 +7,7 @@ aliases: [people-and-accounts]
 
 ## Status
 
-Accepted (2026-11-26)
+Accepted (2026-11-26). Opportunity lines, the open pipeline, and the product's NetSuite item id are [[docs/adr/0012-opportunities-quote-products]]. Curriculum directories are [[docs/adr/0015-curriculum-directories]]. The lesson database named in the decision is the earlier single name. The two lesson marts are [[docs/adr/0017-lesson-git-and-marts]].
 
 ## Context
 

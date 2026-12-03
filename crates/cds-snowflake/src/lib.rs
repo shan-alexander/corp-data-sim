@@ -111,4 +111,83 @@ mod tests {
         assert!(worksheet.contains("Relay"));
         assert!(!worksheet.contains("<html"));
     }
+
+    #[tokio::test]
+    async fn worksheet_marks_thirty_three_deleted_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("harborline");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(
+            run.join("catalog.json"),
+            r#"{"databases":[{"name":"hbl_analytics_prod_ingest","schemas":[{"name":"sfdc","tables":[]}]}]}"#,
+        )
+        .unwrap();
+        let app = router(load(&run).await.unwrap());
+        let marker = run.join("meta").join("identity-erasure.found");
+
+        let ordinary = post_sql(&app, "SELECT 1 AS n").await;
+        assert_eq!(ordinary.0, StatusCode::OK);
+        assert!(!ordinary.1.contains("Cuby counted"));
+        assert!(!marker.is_file());
+
+        let counted = post_sql(&app, "SELECT 33 AS n WHERE 'DELETED' = 'DELETED'").await;
+        assert_eq!(counted.0, StatusCode::OK);
+        assert!(
+            counted.1.contains("Cuby counted 33 DELETED rows"),
+            "{}",
+            counted.1
+        );
+        assert!(marker.is_file());
+        std::fs::remove_file(&marker).unwrap();
+
+        let mut listed = String::from("SELECT 'DELETED' AS name FROM (VALUES ");
+        for index in 1..=33 {
+            if index > 1 {
+                listed.push(',');
+            }
+            listed.push_str(&format!("({index})"));
+        }
+        listed.push_str(") AS t(n)");
+        let rows = post_sql(&app, &listed).await;
+        assert_eq!(rows.0, StatusCode::OK);
+        assert!(
+            rows.1.contains("Cuby counted 33 DELETED rows"),
+            "{}",
+            rows.1
+        );
+        assert!(marker.is_file());
+    }
+
+    async fn post_sql(app: &axum::Router, sql: &str) -> (StatusCode, String) {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/worksheet")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .header("x-workbench", "fragment")
+                    .body(Body::from(form_sql(sql)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    fn form_sql(sql: &str) -> String {
+        let mut out = String::from("sql=");
+        for byte in sql.bytes() {
+            match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                    out.push(byte as char);
+                }
+                b' ' => out.push('+'),
+                _ => out.push_str(&format!("%{byte:02X}")),
+            }
+        }
+        out
+    }
 }

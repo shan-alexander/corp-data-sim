@@ -7,7 +7,7 @@ aliases: [warehouse-layout, lesson-marts]
 
 ## Status
 
-Accepted (2026-11-26)
+Accepted (2026-11-26). The training UI named under Lessons is [[docs/adr/0013-developer-ide]]. Curriculum directories are [[docs/adr/0015-curriculum-directories]]. Lesson databases are `hbl_lessonNN_dev_mart` and `hbl_lessonNN_prod_mart`, and the lesson git flow is [[docs/adr/0017-lesson-git-and-marts]].
 
 ## Context
 

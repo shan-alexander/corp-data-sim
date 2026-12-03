@@ -161,6 +161,10 @@ pub fn error_block(text: &str) -> String {
     format!(r#"<div class="error">{}</div>"#, escape(text))
 }
 
+pub fn erasure_banner() -> &'static str {
+    r#"<p class="erasure">Cuby counted 33 DELETED rows. The trophy waits in the Developer IDE.</p>"#
+}
+
 pub fn cells(columns: &[std::sync::Arc<dyn Array>], width: usize) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     if columns.is_empty() {
@@ -222,7 +226,10 @@ fn cell(array: &dyn Array, row: usize) -> String {
     if array.is_null(row) {
         return String::new();
     }
-    use datafusion::arrow::array::{BooleanArray, Int64Array, StringArray, StringViewArray};
+    use datafusion::arrow::array::{
+        BooleanArray, Int32Array, Int64Array, StringArray, StringViewArray, UInt32Array,
+        UInt64Array,
+    };
     if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
         return values.value(row).to_string();
     }
@@ -230,6 +237,15 @@ fn cell(array: &dyn Array, row: usize) -> String {
         return values.value(row).to_string();
     }
     if let Some(values) = array.as_any().downcast_ref::<Int64Array>() {
+        return values.value(row).to_string();
+    }
+    if let Some(values) = array.as_any().downcast_ref::<Int32Array>() {
+        return values.value(row).to_string();
+    }
+    if let Some(values) = array.as_any().downcast_ref::<UInt64Array>() {
+        return values.value(row).to_string();
+    }
+    if let Some(values) = array.as_any().downcast_ref::<UInt32Array>() {
         return values.value(row).to_string();
     }
     if let Some(values) = array.as_any().downcast_ref::<BooleanArray>() {
@@ -245,8 +261,10 @@ fn blurb(name: &str) -> &'static str {
         "Mart for the develop branch."
     } else if name == PROD_MART_DATABASE {
         "Mart for main. The finished curriculum project lands here."
-    } else if name.starts_with("hbl_lesson_prod_mart_") {
-        "Lesson database. Reset it from the CLI to retake the module."
+    } else if name.starts_with("hbl_lesson") && name.ends_with("_dev_mart") {
+        "Lesson dev mart. A push from the feature branch publishes here."
+    } else if name.starts_with("hbl_lesson") && name.ends_with("_prod_mart") {
+        "Lesson prod mart. The dev to prod release publishes here."
     } else {
         "Database"
     }
@@ -464,6 +482,12 @@ th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background
   background: #fbf4f2;
   white-space: pre-wrap;
   font-family: ui-monospace, Consolas, monospace;
+}
+.erasure {
+  border-left: 4px solid var(--accent);
+  padding: 8px 12px;
+  margin: 8px 0 0;
+  background: #e7f6f2;
 }
 .tip {
   position: fixed;

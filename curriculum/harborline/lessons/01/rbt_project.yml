@@ -1,13 +1,13 @@
 # Lesson 1. Staging is given. The transform and the dimensions are the exercise.
-# Writes hbl_lesson_prod_mart_01 under runs/harborline/lessons/01.
+# Builds under runs/harborline/lessons/01. Push publishes hbl_lesson01_dev_mart.
 name: harborline_lesson_01
 version: "0.1.0"
 models_dir: models
 target_path: $lesson/mart
 
 roots:
-  bronze: ../../../runs/harborline/raw
-  lesson: ../../../runs/harborline/lessons/01
+  bronze: ../../../../runs/harborline/raw
+  lesson: ../../../../runs/harborline/lessons/01
 
 layers:
   staging:

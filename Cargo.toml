@@ -5,6 +5,7 @@ members = [
     "crates/cds-world",
     "crates/cds-snowflake",
     "crates/cds-dbt",
+    "crates/cds-ide",
     "crates/cds-netsuite",
     "crates/cds-workday",
     "crates/cds-salesforce",

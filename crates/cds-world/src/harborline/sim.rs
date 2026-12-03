@@ -7,7 +7,7 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::Serialize;
 
-use crate::calendar::{add_days, days_in_month, ymd};
+use crate::calendar::{add_days, days_between, days_in_month, ymd};
 use crate::catalog::write_harborline_catalog;
 use crate::error::WriteError;
 use crate::report::WrittenTable;
@@ -158,6 +158,8 @@ struct Account {
     /// Date the NetSuite customer was opened. Empty until the account is a customer.
     customer_since: Option<String>,
     versions: Vec<AccountSnap>,
+    /// True once any opportunity, open or closed, has been written for this account.
+    has_opportunity: bool,
 }
 
 struct Contract {
@@ -195,6 +197,12 @@ struct StackItem {
     service: bool,
 }
 
+struct QuotedLine {
+    product_idx: usize,
+    monthly: i64,
+    term_months: i32,
+}
+
 struct Outputs {
     worker: TableOut,
     payslip: TableOut,
@@ -205,6 +213,7 @@ struct Outputs {
     inquiry: TableOut,
     opportunity: TableOut,
     history: TableOut,
+    opportunity_line: TableOut,
     booking: TableOut,
     quota: TableOut,
     earning: TableOut,
@@ -254,6 +263,7 @@ struct World {
     n_inq: u64,
     n_opp: u64,
     n_hist: u64,
+    n_opp_line: u64,
     n_book: u64,
     n_credit: u64,
     n_earn: u64,
@@ -461,6 +471,7 @@ impl World {
             n_inq: 0,
             n_opp: 0,
             n_hist: 0,
+            n_opp_line: 0,
             n_book: 0,
             n_credit: 0,
             n_earn: 0,
@@ -648,6 +659,7 @@ impl World {
                     account_type: "partner",
                     cam_idx: None,
                 }],
+                has_opportunity: false,
             });
             self.subs_of.push(Vec::new());
             self.partners[index].account_idx = self.accounts.len() - 1;
@@ -846,7 +858,15 @@ impl World {
         }
         let arr = recurring_monthly * 12;
         let partner = self.accounts[account_idx].partner_idx;
-        let (opp_id, _) = self.opportunity(
+        let lines: Vec<QuotedLine> = drafts
+            .iter()
+            .map(|(product_idx, monthly)| QuotedLine {
+                product_idx: *product_idx,
+                monthly: *monthly,
+                term_months: original,
+            })
+            .collect();
+        let opp_id = self.opportunity(
             account_idx,
             "Renewal",
             true,
@@ -857,6 +877,7 @@ impl World {
             partner,
             None,
         )?;
+        self.write_lines(&opp_id, &lines)?;
         let contract_idx = self.push_contract(
             account_idx,
             Some(opp_id.clone()),
@@ -953,7 +974,12 @@ impl World {
                 .cam_idx
                 .unwrap_or_else(|| self.pick_role("cam", &close));
             let partner = self.accounts[account_idx].partner_idx;
-            let (opp_id, _) = self.opportunity(
+            let lines = vec![QuotedLine {
+                product_idx,
+                monthly,
+                term_months: months_left,
+            }];
+            let opp_id = self.opportunity(
                 account_idx,
                 "Upsell",
                 true,
@@ -964,6 +990,7 @@ impl World {
                 partner,
                 None,
             )?;
+            self.write_lines(&opp_id, &lines)?;
             self.push_sub(SubDraft {
                 contract_idx,
                 account_idx,
@@ -1178,7 +1205,19 @@ impl World {
         }
         let arr = recurring * 12;
         self.month_new_arr += arr;
-        let (opp_id, _) = self.opportunity(
+        let lines: Vec<QuotedLine> = stack
+            .iter()
+            .map(|item| QuotedLine {
+                product_idx: item.product_idx,
+                monthly: item.monthly,
+                term_months: if item.service {
+                    item_term(true).min(effective)
+                } else {
+                    original
+                },
+            })
+            .collect();
+        let opp_id = self.opportunity(
             account_idx,
             "New",
             true,
@@ -1189,6 +1228,7 @@ impl World {
             partner,
             None,
         )?;
+        self.write_lines(&opp_id, &lines)?;
         let contract_idx = self.push_contract(
             account_idx,
             Some(opp_id.clone()),
@@ -2010,8 +2050,13 @@ impl World {
             customer,
             partner_account: false,
             created: date.to_string(),
-            customer_since: if customer { Some(date.to_string()) } else { None },
+            customer_since: if customer {
+                Some(date.to_string())
+            } else {
+                None
+            },
             versions: Vec::new(),
+            has_opportunity: false,
         };
         let email = format!(
             "{}.{}@acct{}.example",
@@ -2272,44 +2317,159 @@ impl World {
         sourced_by: usize,
         partner: Option<usize>,
         lost: Option<(i32, &'static str)>,
-    ) -> Result<(String, ()), WriteError> {
-        self.n_opp += 1;
-        let opp_id = format!("SF-OPP-{:07}", self.n_opp);
-        let account = self.accounts[account_idx].sf_id.clone();
-        let name = format!("{} - {kind}", self.accounts[account_idx].name);
-        let (final_stage, final_no) = if won {
-            (6i32, "Closed Won")
-        } else {
-            (7, "Closed Lost")
-        };
-        let partner_id = partner.map(|index| self.partners[index].id.clone());
-        self.out.opportunity.text(&opp_id);
-        self.out.opportunity.text(account);
-        self.out.opportunity.text(name);
-        self.out.opportunity.text(final_no);
-        self.out.opportunity.num(i64::from(final_stage));
-        self.out.opportunity.text(kind);
-        self.out.opportunity.num(amount);
-        self.out.opportunity.text(close);
-        self.out.opportunity.text(self.sf_user(owner));
-        self.out.opportunity.text(self.sf_user(sourced_by));
-        self.out.opportunity.maybe(partner_id);
-        self.out
-            .opportunity
-            .maybe(lost.map(|(_, reason)| reason.to_string()));
-        self.out.opportunity.end_row()?;
+    ) -> Result<String, WriteError> {
         let reached = if won {
             6
         } else {
             lost.map(|(stage, _)| stage).unwrap_or(3)
         };
-        for stage in 1..=reached {
-            self.history(&opp_id, stage, &sub_days(close, (6 - stage) as u32 * 5))?;
-        }
+        let mut stages: Vec<i32> = (1..=reached).collect();
         if !won {
-            self.history(&opp_id, 7, close)?;
+            stages.push(7);
         }
-        Ok((opp_id, ()))
+        let born = self.accounts[account_idx].created.clone();
+        let earliest = sub_days(close, 25);
+        let mut start = if born.as_str() > earliest.as_str() {
+            born
+        } else {
+            earliest
+        };
+        if start.as_str() > close {
+            start = close.to_string();
+        }
+        let dates = spaced_dates(&start, close, stages.len());
+        let history: Vec<(i32, String)> = stages.into_iter().zip(dates).collect();
+        let stage = if won { 6 } else { 7 };
+        self.write_opportunity(
+            account_idx,
+            kind,
+            stage,
+            amount,
+            close,
+            owner,
+            sourced_by,
+            partner,
+            lost.map(|(_, reason)| reason),
+            &history,
+        )
+    }
+
+    /// Prospects from the last three months that never became an opportunity.
+    /// Selection is `account_idx % 17`, with no new random draws.
+    fn seed_open_pipeline(&mut self, as_of: &str) -> Result<(), WriteError> {
+        let window_start = month_start(self.months.saturating_sub(3));
+        let sdrs = self.pool("sdr", as_of);
+        if sdrs.is_empty() {
+            return Ok(());
+        }
+        let candidates: Vec<usize> = self
+            .accounts
+            .iter()
+            .enumerate()
+            .filter(|(index, account)| {
+                !account.customer
+                    && !account.partner_account
+                    && !account.has_opportunity
+                    && account.created.as_str() >= window_start.as_str()
+                    && account.created.as_str() <= as_of
+                    && index % 17 == 0
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for account_idx in candidates {
+            let stage = i32::try_from(account_idx % 5).unwrap_or(0) + 1;
+            let amount = 120_000 + (account_idx as i64 % 70) * 12_000;
+            let months_ahead = i32::try_from(account_idx % 3).unwrap_or(0) + 1;
+            let expected = format!("{}-15", &add_months(as_of, months_ahead)[0..7]);
+            let owner = sdrs[account_idx % sdrs.len()];
+            let born = self.accounts[account_idx].created.clone();
+            let stages: Vec<i32> = (1..=stage).collect();
+            let dates = spaced_dates(&born, as_of, stages.len());
+            let history: Vec<(i32, String)> = stages.into_iter().zip(dates).collect();
+            self.write_opportunity(
+                account_idx,
+                "New",
+                stage,
+                amount,
+                &expected,
+                owner,
+                owner,
+                None,
+                None,
+                &history,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn write_opportunity(
+        &mut self,
+        account_idx: usize,
+        kind: &str,
+        stage: i32,
+        amount: i64,
+        close: &str,
+        owner: usize,
+        sourced_by: usize,
+        partner: Option<usize>,
+        lost_reason: Option<&str>,
+        history: &[(i32, String)],
+    ) -> Result<String, WriteError> {
+        self.n_opp += 1;
+        self.accounts[account_idx].has_opportunity = true;
+        let opp_id = format!("SF-OPP-{:07}", self.n_opp);
+        let account = self.accounts[account_idx].sf_id.clone();
+        let name = format!("{} - {kind}", self.accounts[account_idx].name);
+        let created = history
+            .first()
+            .map(|(_, date)| date.clone())
+            .unwrap_or_else(|| close.to_string());
+        let partner_id = partner.map(|index| self.partners[index].id.clone());
+        let partner_account = partner.map(|index| {
+            self.accounts[self.partners[index].account_idx]
+                .sf_id
+                .clone()
+        });
+        self.out.opportunity.text(&opp_id);
+        self.out.opportunity.text(account);
+        self.out.opportunity.text(name);
+        self.out.opportunity.text(stage_name(stage));
+        self.out.opportunity.num(i64::from(stage));
+        self.out.opportunity.text(kind);
+        self.out.opportunity.num(amount);
+        self.out.opportunity.num(stage_probability(stage));
+        self.out.opportunity.text(forecast_category(stage));
+        self.out.opportunity.text(&created);
+        self.out.opportunity.text(close);
+        self.out.opportunity.text(self.sf_user(owner));
+        self.out.opportunity.text(self.sf_user(sourced_by));
+        self.out.opportunity.maybe(partner_id);
+        self.out.opportunity.maybe(partner_account);
+        self.out.opportunity.maybe(lost_reason.map(str::to_string));
+        self.out.opportunity.end_row()?;
+        for (stage, date) in history {
+            self.history(&opp_id, *stage, date)?;
+        }
+        Ok(opp_id)
+    }
+
+    fn write_lines(&mut self, opp_id: &str, lines: &[QuotedLine]) -> Result<(), WriteError> {
+        for line in lines {
+            self.n_opp_line += 1;
+            let amount = line.monthly * i64::from(line.term_months);
+            let product = self.products[line.product_idx].sf_id.clone();
+            self.out
+                .opportunity_line
+                .text(format!("SF-LIN-{:08}", self.n_opp_line));
+            self.out.opportunity_line.text(opp_id);
+            self.out.opportunity_line.text(product);
+            self.out.opportunity_line.num(1);
+            self.out.opportunity_line.num(line.monthly);
+            self.out.opportunity_line.num(i64::from(line.term_months));
+            self.out.opportunity_line.num(amount);
+            self.out.opportunity_line.end_row()?;
+        }
+        Ok(())
     }
 
     fn history(&mut self, opp_id: &str, stage: i32, date: &str) -> Result<(), WriteError> {
@@ -2593,6 +2753,7 @@ impl World {
             self.partner_fee_errors += 1;
         }
         let as_of = month_end(self.months - 1);
+        self.seed_open_pipeline(&as_of)?;
         let last_month = month_start(self.months - 1);
         for worker in &self.workers {
             let status = person_status(&worker.term, &as_of);
@@ -2852,6 +3013,7 @@ impl World {
                 .product
                 .text(if product.service { "true" } else { "false" });
             self.out.product.num(product.price);
+            self.out.product.text(&product.ns_id);
             self.out.product.end_row()?;
             self.out.item.text(&product.ns_id);
             self.out.item.text(&product.name);
@@ -2930,6 +3092,7 @@ impl World {
             out.inquiry.finish()?,
             out.opportunity.finish()?,
             out.history.finish()?,
+            out.opportunity_line.finish()?,
             out.booking.finish()?,
             out.quota.finish()?,
             out.earning.finish()?,
@@ -3127,10 +3290,14 @@ impl Outputs {
                     num("stage_number"),
                     text("opportunity_type"),
                     num("amount_cents"),
+                    num("probability_percent"),
+                    text("forecast_category"),
+                    text("created_date"),
                     text("close_date"),
                     text("owner_user_id"),
                     text("sourced_by_user_id"),
                     text("partner_id"),
+                    text("partner_account_id"),
                     text("lost_reason"),
                 ],
             )?,
@@ -3143,6 +3310,19 @@ impl Outputs {
                     text("stage_name"),
                     num("stage_number"),
                     text("entered_date"),
+                ],
+            )?,
+            opportunity_line: TableOut::open(
+                dir,
+                "raw/salesforce/opportunity_line.parquet",
+                &[
+                    text("line_id"),
+                    text("opportunity_id"),
+                    text("product_id"),
+                    num("quantity"),
+                    num("monthly_price_cents"),
+                    num("term_months"),
+                    num("amount_cents"),
                 ],
             )?,
             booking: TableOut::open(
@@ -3229,6 +3409,7 @@ impl Outputs {
                     text("is_flagship"),
                     text("is_service"),
                     num("list_price_cents"),
+                    text("netsuite_item_id"),
                 ],
             )?,
             case: TableOut::open(
@@ -3443,6 +3624,52 @@ fn stage_name(stage: i32) -> &'static str {
         6 => "Closed Won",
         _ => "Closed Lost",
     }
+}
+
+fn forecast_category(stage: i32) -> &'static str {
+    match stage {
+        1 | 2 => "Pipeline",
+        3 | 4 => "Best Case",
+        5 => "Commit",
+        6 => "Closed",
+        _ => "Omitted",
+    }
+}
+
+fn stage_probability(stage: i32) -> i64 {
+    match stage {
+        1 => 10,
+        2 => 20,
+        3 => 40,
+        4 => 60,
+        5 => 80,
+        6 => 100,
+        _ => 0,
+    }
+}
+
+/// `count` dates from `start` through `end`. The last date is `end` when there is room.
+/// A single date stays on `start`, which is where a stage-1 deal was opened.
+fn spaced_dates(start: &str, end: &str, count: usize) -> Vec<String> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let end = if start > end { start } else { end };
+    if count == 1 {
+        return vec![start.to_string()];
+    }
+    let span = u32::try_from(days_between(start, end).max(0)).unwrap_or(0);
+    let gaps = u32::try_from(count - 1).unwrap_or(1);
+    (0..count)
+        .map(|index| {
+            if index + 1 == count {
+                end.to_string()
+            } else {
+                let step = span * u32::try_from(index).unwrap_or(0) / gaps;
+                add_days(start, step)
+            }
+        })
+        .collect()
 }
 
 fn commission_rate(kind: &str) -> Option<i64> {
@@ -3916,6 +4143,15 @@ mod tests {
         assert_eq!(target_active(47, 1), 15_000);
         assert_eq!(sub_days("2023-03-01", 1), "2023-02-28");
         assert_eq!(sub_days("2024-03-01", 1), "2024-02-29");
+        let dates = spaced_dates("2023-03-01", "2023-03-15", 6);
+        assert_eq!(dates.first().map(String::as_str), Some("2023-03-01"));
+        assert_eq!(dates.last().map(String::as_str), Some("2023-03-15"));
+        assert!(dates.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(sub_days("2023-03-15", 25).as_str() < "2023-03-01");
+        assert_eq!(
+            spaced_dates("2026-10-01", "2026-12-31", 1),
+            vec!["2026-10-01".to_string()]
+        );
     }
 
     #[test]
@@ -4120,11 +4356,171 @@ mod tests {
             );
         }
         assert!(contact_types.iter().any(|value| value == "contact"));
+        let opp_path = run.join("raw/salesforce/opportunity.parquet");
+        let opp_ids = string_column(&opp_path, "opportunity_id");
+        let opp_accounts = string_column(&opp_path, "account_id");
+        let opp_types = string_column(&opp_path, "opportunity_type");
+        let opp_stages = i64_column(&opp_path, "stage_number");
+        let opp_amounts = i64_column(&opp_path, "amount_cents");
+        let opp_created = string_column(&opp_path, "created_date");
+        let opp_close = string_column(&opp_path, "close_date");
+        let opp_partner = utf8_column(&opp_path, "partner_id");
+        let opp_partner_account = utf8_column(&opp_path, "partner_account_id");
+        let opp_forecast = string_column(&opp_path, "forecast_category");
+        assert!(!opp_ids.is_empty());
+        assert!(opp_partner.iter().any(Option::is_some));
+        let mut born: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for index in 0..account_ids.len() {
+            let id = &account_ids[index];
+            let date = &created_dates[index];
+            match born.get(id) {
+                Some(previous) if previous.as_str() <= date.as_str() => {}
+                _ => {
+                    born.insert(id.clone(), date.clone());
+                }
+            }
+        }
+        let mut account_of = std::collections::HashMap::new();
+        let mut open_count = 0usize;
+        for index in 0..opp_ids.len() {
+            let account_born = born.get(&opp_accounts[index]).expect("opportunity account");
+            assert!(
+                opp_created[index].as_str() >= account_born.as_str(),
+                "{} created before its account",
+                opp_ids[index]
+            );
+            assert!(opp_created[index].as_str() <= opp_close[index].as_str());
+            match &opp_partner[index] {
+                Some(_) => assert!(opp_partner_account[index].is_some()),
+                None => assert!(opp_partner_account[index].is_none()),
+            }
+            if let Some(partner_account) = &opp_partner_account[index] {
+                assert!(account_id_set.contains(partner_account));
+            }
+            account_of.insert(opp_ids[index].clone(), opp_accounts[index].clone());
+            match opp_stages[index] {
+                1..=5 => {
+                    open_count += 1;
+                    assert!(opp_close[index].as_str() > "2023-03-31");
+                    assert!(opp_created[index].as_str() <= "2023-03-31");
+                    assert_eq!(opp_types[index], "New");
+                    assert!(matches!(
+                        opp_forecast[index].as_str(),
+                        "Pipeline" | "Best Case" | "Commit"
+                    ));
+                }
+                6 => assert_eq!(opp_forecast[index], "Closed"),
+                7 => assert_eq!(opp_forecast[index], "Omitted"),
+                other => panic!("unexpected stage {other}"),
+            }
+        }
+        assert!(open_count > 0, "open pipeline count {open_count}");
+        assert!(open_count < 400, "open pipeline count {open_count}");
+        let hist_path = run.join("raw/salesforce/opportunity_history.parquet");
+        let hist_opps = string_column(&hist_path, "opportunity_id");
+        let hist_dates = string_column(&hist_path, "entered_date");
+        let mut hist_min: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let mut hist_max: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        for index in 0..hist_opps.len() {
+            let id = &hist_opps[index];
+            let date = &hist_dates[index];
+            let account = account_of.get(id).expect("history opportunity");
+            let account_born = born.get(account).expect("history account");
+            assert!(
+                date.as_str() >= account_born.as_str(),
+                "{id} entered {date} before account {account_born}"
+            );
+            match hist_min.get(id) {
+                Some(previous) if previous.as_str() <= date.as_str() => {}
+                _ => {
+                    hist_min.insert(id.clone(), date.clone());
+                }
+            }
+            match hist_max.get(id) {
+                Some(previous) if previous.as_str() >= date.as_str() => {}
+                _ => {
+                    hist_max.insert(id.clone(), date.clone());
+                }
+            }
+        }
+        for index in 0..opp_ids.len() {
+            let id = &opp_ids[index];
+            assert_eq!(
+                hist_min.get(id).map(String::as_str),
+                Some(opp_created[index].as_str())
+            );
+            let last = hist_max.get(id).map(String::as_str).unwrap();
+            if opp_stages[index] >= 6 {
+                assert_eq!(last, opp_close[index].as_str(), "{id}");
+            } else {
+                assert!(last <= "2023-03-31", "{id} {last}");
+                assert!(last < opp_close[index].as_str());
+            }
+        }
+        let line_path = run.join("raw/salesforce/opportunity_line.parquet");
+        let line_opps = string_column(&line_path, "opportunity_id");
+        let line_amounts = i64_column(&line_path, "amount_cents");
+        let line_products = string_column(&line_path, "product_id");
+        let mut line_sum: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        for index in 0..line_opps.len() {
+            assert!(line_products[index].starts_with("SF-PRD-"));
+            *line_sum.entry(line_opps[index].clone()).or_default() += line_amounts[index];
+        }
+        for index in 0..opp_ids.len() {
+            let id = &opp_ids[index];
+            let sum = line_sum.get(id).copied().unwrap_or(0);
+            if opp_stages[index] == 6 {
+                assert!(sum > 0, "{id}");
+                if opp_types[index] == "Renewal" {
+                    assert!(sum <= opp_amounts[index], "{id} lines {sum}");
+                } else {
+                    assert_eq!(sum, opp_amounts[index], "{id} {}", opp_types[index]);
+                }
+            } else {
+                assert_eq!(sum, 0, "{id}");
+            }
+        }
+        let product_ns = string_column(
+            &run.join("raw/salesforce/product.parquet"),
+            "netsuite_item_id",
+        );
+        assert_eq!(product_ns.len(), 30);
+        assert!(product_ns.iter().all(|id| id.starts_with("NS-ITEM-")));
+        assert!(catalog.contains("opportunity_line.parquet"));
         assert!(identity_removed(true, 200));
         assert!(!identity_removed(true, 201));
         assert!(!identity_removed(false, 200));
         let again = generate_harborline(&profile, &run).unwrap_err();
         assert!(matches!(again, WriteError::AlreadyExists(_)));
+    }
+
+    fn i64_column(path: &std::path::Path, column: &str) -> Vec<i64> {
+        use arrow_array::{Array, Int64Array};
+        use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+        use std::fs::File;
+
+        let file = File::open(path).unwrap();
+        let reader = ParquetRecordBatchReaderBuilder::try_new(file)
+            .unwrap()
+            .build()
+            .unwrap();
+        let mut values = Vec::new();
+        for batch in reader {
+            let batch = batch.unwrap();
+            let array = batch
+                .column_by_name(column)
+                .unwrap_or_else(|| panic!("missing column {column}"))
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap_or_else(|| panic!("{column} is not int64"));
+            for index in 0..array.len() {
+                assert!(!array.is_null(index), "{column} null");
+                values.push(array.value(index));
+            }
+        }
+        values
     }
 
     fn string_column(path: &std::path::Path, column: &str) -> Vec<String> {

@@ -7,7 +7,7 @@ aliases: [ui-stack, server-rendered-html]
 
 ## Status
 
-Accepted (2026-11-26)
+Accepted (2026-11-26). The Developer IDE in [[docs/adr/0013-developer-ide]] uses this same server-rendered HTML. Alpine.js and HTMX are [[docs/adr/0016-alpine-and-htmx]].
 
 ## Context
 

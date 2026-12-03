@@ -5,3 +5,7 @@
 
 # Generated company runs
 /runs/
+
+# Tutorial preference, the git simulation, and the curriculum profile
+curriculum/**/lessons/**/.cds/
+curriculum/**/.cds/

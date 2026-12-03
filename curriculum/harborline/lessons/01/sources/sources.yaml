@@ -1,0 +1,9 @@
+# cds-hint: 1
+# version: 2
+# sources:
+#   - name: sfdc
+#     tables:
+#       - name: account
+#       - name: user
+#       - name: contact
+# cds-hint-end: 1

@@ -7,7 +7,7 @@ aliases: [workspace, multi-crate]
 
 ## Status
 
-Accepted (2026-11-26)
+Accepted (2026-11-26). `cds-ide` joined the workspace in [[docs/adr/0013-developer-ide]].
 
 ## Context
 

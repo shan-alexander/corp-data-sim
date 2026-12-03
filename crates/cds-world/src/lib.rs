@@ -11,7 +11,10 @@ mod error;
 mod harborline;
 mod report;
 
-pub use catalog::{Catalog, PROD_MART_DATABASE, publish_directory, reset_lesson};
+pub use catalog::{
+    Catalog, MartTier, PROD_MART_DATABASE, lesson_database, publish_directory, publish_lesson_mart,
+    reset_lesson,
+};
 pub use error::WriteError;
 pub use harborline::{HarborlineProfile, HarborlineReport, HarborlineSummary, generate_harborline};
 pub use report::WrittenTable;

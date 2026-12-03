@@ -1,0 +1,24 @@
+# Lesson 2. Lesson 1 is already built in this project. Staging for the new sources is given.
+# Builds under runs/harborline/lessons/02. Push publishes hbl_lesson02_dev_mart.
+name: harborline_lesson_02
+version: "0.1.0"
+models_dir: models
+target_path: $lesson/mart
+
+roots:
+  bronze: ../../../../runs/harborline/raw
+  lesson: ../../../../runs/harborline/lessons/02
+
+layers:
+  staging:
+    path: models/staging
+    target_path: $lesson/stage
+    default_format: parquet
+  transforms:
+    path: models/transforms
+    target_path: $lesson/transform
+    default_format: parquet
+  marts:
+    path: models/marts
+    target_path: $lesson/mart
+    default_format: parquet

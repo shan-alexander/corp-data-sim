@@ -1,6 +1,7 @@
 //! Logical warehouse names for a Harborline run.
 //!
 //! See [[docs/adr/0009-harborline-warehouse-layout]].
+//! See [[docs/adr/0017-lesson-git-and-marts]].
 
 use std::fs::{self, File};
 use std::path::Path;
@@ -60,7 +61,27 @@ impl Catalog {
     }
 }
 
-pub fn lesson_database(lesson: u16) -> String {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MartTier {
+    Dev,
+    Prod,
+}
+
+impl MartTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MartTier::Dev => "dev",
+            MartTier::Prod => "prod",
+        }
+    }
+}
+
+/// `hbl_lesson01_dev_mart` or `hbl_lesson01_prod_mart`.
+pub fn lesson_database(lesson: u16, tier: MartTier) -> String {
+    format!("hbl_lesson{lesson:02}_{}_mart", tier.as_str())
+}
+
+fn legacy_lesson_database(lesson: u16) -> String {
     format!("hbl_lesson_prod_mart_{lesson:02}")
 }
 
@@ -82,6 +103,10 @@ pub fn harborline_catalog() -> Catalog {
                             (
                                 "opportunity_history",
                                 "raw/salesforce/opportunity_history.parquet",
+                            ),
+                            (
+                                "opportunity_line",
+                                "raw/salesforce/opportunity_line.parquet",
                             ),
                             ("booking", "raw/salesforce/booking.parquet"),
                             ("quota_credit", "raw/salesforce/quota_credit.parquet"),
@@ -199,24 +224,136 @@ pub fn publish_directory(
     Ok(names)
 }
 
-/// Drop lesson `NN` back to empty schemas and an empty `lessons/NN/` directory.
+/// Copy a lesson's Parquet into `hbl_lessonNN_dev_mart` or `hbl_lessonNN_prod_mart`.
+///
+/// Dev publishes the working build under `lessons/NN/{stage,transform,mart}`.
+/// Prod publishes the dev snapshot, so a later Run does not change prod.
+pub fn publish_lesson_mart(dir: &Path, lesson: u16, tier: MartTier) -> Result<String, WriteError> {
+    let name = ensure_lesson_database(dir, lesson, tier)?;
+    let source_root = match tier {
+        MartTier::Dev => format!("lessons/{lesson:02}"),
+        MartTier::Prod => format!("lessons/{lesson:02}/dev"),
+    };
+    let mut any = false;
+    for layer in ["stage", "transform", "mart"] {
+        let source = format!("{source_root}/{layer}");
+        let dest = format!("lessons/{lesson:02}/{}/{layer}", tier.as_str());
+        if copy_parquet_layer(dir, &source, &dest)? {
+            publish_directory(dir, &name, layer, &dest)?;
+            any = true;
+        } else {
+            clear_schema(dir, &name, layer)?;
+        }
+    }
+    if !any {
+        return Err(WriteError::Message(format!(
+            "Run rbt before you push. {name} publishes the Parquet from this lesson."
+        )));
+    }
+    Ok(name)
+}
+
+fn ensure_lesson_database(dir: &Path, lesson: u16, tier: MartTier) -> Result<String, WriteError> {
+    if lesson == 0 || lesson > 99 {
+        return Err(WriteError::Message(
+            "lesson number must be from 1 through 99".to_string(),
+        ));
+    }
+    let name = lesson_database(lesson, tier);
+    let mut catalog = Catalog::load(dir)?;
+    if !catalog
+        .databases
+        .iter()
+        .any(|database| database.name == name)
+    {
+        catalog.databases.push(empty_mart(&name));
+        catalog.write(dir)?;
+    }
+    Ok(name)
+}
+
+fn clear_schema(dir: &Path, database_name: &str, schema_name: &str) -> Result<(), WriteError> {
+    let mut catalog = Catalog::load(dir)?;
+    let Some(database) = catalog
+        .databases
+        .iter_mut()
+        .find(|item| item.name == database_name)
+    else {
+        return Ok(());
+    };
+    if let Some(schema) = database
+        .schemas
+        .iter_mut()
+        .find(|item| item.name == schema_name)
+    {
+        schema.tables.clear();
+    }
+    catalog.write(dir)?;
+    Ok(())
+}
+
+fn copy_parquet_layer(dir: &Path, source_rel: &str, dest_rel: &str) -> Result<bool, WriteError> {
+    let source = relative_dir(dir, source_rel);
+    let dest = relative_dir(dir, dest_rel);
+    if dest.is_dir() {
+        for entry in fs::read_dir(&dest)? {
+            let path = entry?.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("parquet") {
+                fs::remove_file(path)?;
+            }
+        }
+    }
+    if !source.is_dir() {
+        return Ok(false);
+    }
+    let mut copied = false;
+    let mut entries = fs::read_dir(&source)?.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("parquet") {
+            continue;
+        }
+        fs::create_dir_all(&dest)?;
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        fs::copy(&path, dest.join(name))?;
+        copied = true;
+    }
+    Ok(copied)
+}
+
+fn relative_dir(dir: &Path, relative: &str) -> std::path::PathBuf {
+    relative
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .fold(dir.to_path_buf(), |path, part| path.join(part))
+}
+
+/// Drop lesson `NN` back to empty dev and prod schemas and an empty `lessons/NN/` directory.
 pub fn reset_lesson(dir: &Path, lesson: u16) -> Result<String, WriteError> {
     if lesson == 0 || lesson > 99 {
         return Err(WriteError::Message(
             "lesson number must be from 1 through 99".to_string(),
         ));
     }
-    let name = lesson_database(lesson);
+    let dev = lesson_database(lesson, MartTier::Dev);
+    let prod = lesson_database(lesson, MartTier::Prod);
+    let legacy = legacy_lesson_database(lesson);
     let mut catalog = Catalog::load(dir)?;
-    catalog.databases.retain(|database| database.name != name);
-    catalog.databases.push(empty_mart(&name));
+    catalog.databases.retain(|database| {
+        database.name != dev && database.name != prod && database.name != legacy
+    });
+    catalog.databases.push(empty_mart(&dev));
+    catalog.databases.push(empty_mart(&prod));
     let lesson_dir = dir.join("lessons").join(format!("{lesson:02}"));
     if lesson_dir.exists() {
         fs::remove_dir_all(&lesson_dir)?;
     }
     fs::create_dir_all(&lesson_dir)?;
     catalog.write(dir)?;
-    Ok(name)
+    Ok(format!("{dev} and {prod}"))
 }
 
 fn empty_mart(name: &str) -> Database {
@@ -276,6 +413,7 @@ mod tests {
             .map(|table| table.name.as_str())
             .collect();
         assert!(sfdc_tables.contains(&"opportunity"));
+        assert!(sfdc_tables.contains(&"opportunity_line"));
         assert!(sfdc_tables.contains(&"user"));
         assert!(!sfdc_tables.contains(&"lead"));
         assert!(!sfdc_tables.contains(&"distribution"));
@@ -300,7 +438,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_harborline_catalog(dir.path()).unwrap();
         let name = reset_lesson(dir.path(), 3).unwrap();
-        assert_eq!(name, "hbl_lesson_prod_mart_03");
+        assert_eq!(name, "hbl_lesson03_dev_mart and hbl_lesson03_prod_mart");
         let lesson_dir = dir.path().join("lessons").join("03");
         fs::write(lesson_dir.join("scratch.txt"), b"student").unwrap();
         reset_lesson(dir.path(), 3).unwrap();
@@ -343,15 +481,52 @@ mod tests {
         let lessons: Vec<_> = catalog
             .databases
             .iter()
-            .filter(|database| database.name == name)
+            .filter(|database| database.name.starts_with("hbl_lesson03_"))
             .collect();
-        assert_eq!(lessons.len(), 1);
-        assert!(
-            lessons[0]
+        assert_eq!(lessons.len(), 2);
+        assert!(lessons.iter().all(|database| {
+            database
                 .schemas
                 .iter()
                 .all(|schema| schema.tables.is_empty())
-        );
+        }));
         assert!(reset_lesson(dir.path(), 0).is_err());
+    }
+
+    #[test]
+    fn publish_lesson_mart_copies_dev_then_prod() {
+        let dir = tempfile::tempdir().unwrap();
+        write_harborline_catalog(dir.path()).unwrap();
+        let mart = dir.path().join("lessons/01/mart");
+        fs::create_dir_all(&mart).unwrap();
+        fs::write(mart.join("dim_employee.parquet"), b"rows").unwrap();
+        let dev = publish_lesson_mart(dir.path(), 1, MartTier::Dev).unwrap();
+        assert_eq!(dev, "hbl_lesson01_dev_mart");
+        assert!(
+            dir.path()
+                .join("lessons/01/dev/mart/dim_employee.parquet")
+                .is_file()
+        );
+        let prod = publish_lesson_mart(dir.path(), 1, MartTier::Prod).unwrap();
+        assert_eq!(prod, "hbl_lesson01_prod_mart");
+        let catalog = Catalog::load(dir.path()).unwrap();
+        let prod_db = catalog
+            .databases
+            .iter()
+            .find(|database| database.name == prod)
+            .unwrap();
+        let schema = prod_db
+            .schemas
+            .iter()
+            .find(|schema| schema.name == "mart")
+            .unwrap();
+        assert_eq!(
+            schema.tables[0].path,
+            "lessons/01/prod/mart/dim_employee.parquet"
+        );
+        fs::write(mart.join("dim_employee.parquet"), b"edited").unwrap();
+        let prod_bytes =
+            fs::read(dir.path().join("lessons/01/prod/mart/dim_employee.parquet")).unwrap();
+        assert_eq!(prod_bytes, b"rows");
     }
 }

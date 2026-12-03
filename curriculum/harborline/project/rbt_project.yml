@@ -1,4 +1,4 @@
-# Finished Harborline project. Lesson 1 materializes people and account history.
+# Finished Harborline project. Lesson 1 is people and accounts. Lesson 2 adds the product, the calendar, and the opportunity.
 # Run from the repo root: corp-data-sim project run
 name: harborline
 version: "0.1.0"
@@ -6,8 +6,8 @@ models_dir: models
 target_path: $mart/mart
 
 roots:
-  bronze: ../../runs/harborline/raw
-  mart: ../../runs/harborline/mart/hbl_analytics_prod_mart
+  bronze: ../../../runs/harborline/raw
+  mart: ../../../runs/harborline/mart/hbl_analytics_prod_mart
 
 layers:
   staging:

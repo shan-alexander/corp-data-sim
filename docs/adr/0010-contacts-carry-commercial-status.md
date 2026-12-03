@@ -7,7 +7,7 @@ aliases: [contact-status]
 
 ## Status
 
-Accepted (2026-11-26). Account history, Salesforce users, and active/deactivated status are [[docs/adr/0011-accounts-keep-history]].
+Accepted (2026-11-26). Account history, Salesforce users, and active/deactivated status are [[docs/adr/0011-accounts-keep-history]]. Curriculum directories are [[docs/adr/0015-curriculum-directories]]. The lesson database named in the decision is the earlier single name. The two lesson marts are [[docs/adr/0017-lesson-git-and-marts]].
 
 ## Context
 

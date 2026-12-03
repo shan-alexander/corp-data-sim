@@ -21,6 +21,7 @@ const WORKSHEET_ROWS: usize = 200;
 #[derive(Clone)]
 pub struct AppState {
     pub run_label: String,
+    pub run_dir: std::path::PathBuf,
     pub catalog: Catalog,
     pub ctx: SessionContext,
 }
@@ -29,6 +30,7 @@ pub async fn load(dir: &std::path::Path) -> Result<AppState, SnowflakeError> {
     let (ctx, catalog) = open_session(dir).await?;
     Ok(AppState {
         run_label: dir.display().to_string(),
+        run_dir: dir.to_path_buf(),
         catalog,
         ctx,
     })
@@ -93,7 +95,7 @@ async fn preview(
     );
     match query(&state.ctx, &sql, PREVIEW_ROWS).await {
         Ok(rendered) => {
-            let body = html::preview_body(&database, &schema, &table, &rendered);
+            let body = html::preview_body(&database, &schema, &table, &rendered.html);
             match wants_fragment(&headers) {
                 true => Html(body).into_response(),
                 false => Html(html::fallback(&table, &body)).into_response(),
@@ -125,7 +127,15 @@ async fn worksheet_post(
         html::message("Enter a SQL statement.")
     } else {
         match query(&state.ctx, form.sql.trim(), WORKSHEET_ROWS).await {
-            Ok(table) => table,
+            Ok(rendered) => {
+                let mut table = rendered.html;
+                if identity_erasure(form.sql.trim(), &rendered.rows, rendered.truncated)
+                    && mark_identity_erasure(&state.run_dir)
+                {
+                    table.push_str(html::erasure_banner());
+                }
+                table
+            }
             Err(error) => html::error_block(&error),
         }
     };
@@ -162,14 +172,46 @@ fn table_exists(catalog: &Catalog, database: &str, schema: &str, table: &str) ->
     })
 }
 
-async fn query(ctx: &SessionContext, sql: &str, cap: usize) -> Result<String, String> {
+struct RenderedQuery {
+    html: String,
+    rows: Vec<Vec<String>>,
+    truncated: bool,
+}
+
+/// The identity-erasure trophy: the SQL names `DELETED`, and the result is either
+/// the 33 scrubbed rows or a one-cell count of 33. A truncated grid does not count.
+pub(crate) fn identity_erasure(sql: &str, rows: &[Vec<String>], truncated: bool) -> bool {
+    if truncated || !sql.to_ascii_uppercase().contains("DELETED") {
+        return false;
+    }
+    let counted = rows.len() == 1 && rows[0].len() == 1 && rows[0][0] == "33";
+    let listed = rows.len() == 33
+        && rows
+            .iter()
+            .any(|row| row.iter().any(|cell| cell == "DELETED"));
+    counted || listed
+}
+
+fn mark_identity_erasure(run_dir: &std::path::Path) -> bool {
+    let meta = run_dir.join("meta");
+    if std::fs::create_dir_all(&meta).is_err() {
+        return false;
+    }
+    std::fs::write(meta.join("identity-erasure.found"), "33\n").is_ok()
+}
+
+async fn query(ctx: &SessionContext, sql: &str, cap: usize) -> Result<RenderedQuery, String> {
     let frame = ctx.sql(sql).await.map_err(|error| error.to_string())?;
     let frame = frame
         .limit(0, Some(cap))
         .map_err(|error| error.to_string())?;
     let batches = frame.collect().await.map_err(|error| error.to_string())?;
     if batches.is_empty() {
-        return Ok(html::message("No rows."));
+        return Ok(RenderedQuery {
+            html: html::message("No rows."),
+            rows: Vec::new(),
+            truncated: false,
+        });
     }
     let schema = batches[0].schema();
     let columns: Vec<String> = schema
@@ -186,7 +228,12 @@ async fn query(ctx: &SessionContext, sql: &str, cap: usize) -> Result<String, St
         rows.extend(html::cells(&columns, cap - rows.len()));
     }
     let truncated = rows.len() >= cap;
-    Ok(html::result_table(&columns, &rows, cap, truncated))
+    let html = html::result_table(&columns, &rows, cap, truncated);
+    Ok(RenderedQuery {
+        html,
+        rows,
+        truncated,
+    })
 }
 
 fn quote_ref(database: &str, schema: &str, table: &str) -> String {
@@ -200,4 +247,54 @@ fn quote_ref(database: &str, schema: &str, table: &str) -> String {
 
 fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identity_erasure;
+
+    fn row(cells: &[&str]) -> Vec<String> {
+        cells.iter().map(|cell| (*cell).to_string()).collect()
+    }
+
+    #[test]
+    fn identity_erasure_matches_the_thirty_three_rows_or_the_count() {
+        let listed: Vec<Vec<String>> = (0..33).map(|_| row(&["DELETED", "acct"])).collect();
+        assert!(identity_erasure(
+            "select name from account where name = 'DELETED'",
+            &listed,
+            false
+        ));
+        assert!(identity_erasure(
+            "select count(*) as n where name = 'deleted'",
+            &[row(&["33"])],
+            false
+        ));
+        assert!(!identity_erasure(
+            "select name from account",
+            &listed,
+            false
+        ));
+        assert!(!identity_erasure(
+            "select name from account where name = 'DELETED'",
+            &listed,
+            true
+        ));
+        assert!(!identity_erasure(
+            "select count(*) as n where name = 'DELETED'",
+            &[row(&["32"])],
+            false
+        ));
+        assert!(!identity_erasure(
+            "select count(*) as n where name = 'DELETED'",
+            &[row(&["33", "extra"])],
+            false
+        ));
+        let short: Vec<Vec<String>> = (0..32).map(|_| row(&["DELETED"])).collect();
+        assert!(!identity_erasure(
+            "select name where name = 'DELETED'",
+            &short,
+            false
+        ));
+    }
 }

@@ -13,6 +13,8 @@ A local playground where students of data engineering and data analysis work wit
 - Generate one fictional company and project it into each source system.
 - Land raw, source-shaped extracts in the warehouse so students can query them and integrate them with dbt.
 - Give each system a browser UI on its own localhost port. Snowflake's UI shows the databases, schemas, and tables, and can run SQL.
+- The student's browser opens on a landing page, then a curriculum, then the Developer IDE. The lesson and the SQL editor share one menu and sit side by side. See [[docs/adr/0013-developer-ide]] and [[docs/adr/0016-alpine-and-htmx]].
+- A lesson push publishes `hbl_lessonNN_dev_mart`. The prod release publishes `hbl_lessonNN_prod_mart`. See [[docs/adr/0017-lesson-git-and-marts]].
 - Keep the fake-data generator separate from the simulations. See [[docs/adr/0001-cargo-workspace-from-the-start]].
 
 ## Non-goals
@@ -35,3 +37,8 @@ Hub: [[readme]]
 - [[docs/adr/0007-axum-server-rendered-html]]
 - [[docs/adr/0008-harborline-source-model]]
 - [[docs/adr/0009-harborline-warehouse-layout]]
+- [[docs/adr/0013-developer-ide]]
+- [[docs/adr/0014-lesson-steps]]
+- [[docs/adr/0015-curriculum-directories]]
+- [[docs/adr/0016-alpine-and-htmx]]
+- [[docs/adr/0017-lesson-git-and-marts]]

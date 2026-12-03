@@ -8,6 +8,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
+use cds_ide::{IdeConfig, block_on_serve as block_on_ide};
 use cds_snowflake::block_on_serve;
 use cds_world::{
     HarborlineProfile, PROD_MART_DATABASE, generate_harborline, publish_directory, reset_lesson,
@@ -18,6 +19,16 @@ fn main() -> ExitCode {
     match args.next().as_deref() {
         Some("generate") => match parse_generate(args) {
             Ok(request) => run_generate(request),
+            Err(message) => fail(message),
+        },
+        Some("ide") => match parse_ide(args) {
+            Ok(request) => match block_on_ide(&request) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{error}");
+                    ExitCode::from(1)
+                }
+            },
             Err(message) => fail(message),
         },
         Some("snowflake") => match parse_snowflake(args) {
@@ -45,10 +56,15 @@ fn main() -> ExitCode {
         Some(other) => fail(format!("unknown command '{other}'")),
         None => {
             println!("corp-data-sim orchestrator");
+            println!("  ide                       open http://127.0.0.1:8106");
             println!("  generate                  write runs/harborline");
             println!("  snowflake                 open http://127.0.0.1:8101");
-            println!("  lesson reset N            empty hbl_lesson_prod_mart_NN");
-            println!("  project run               build curriculum/harborline into the prod mart");
+            println!(
+                "  lesson reset N            empty hbl_lessonNN_dev_mart and hbl_lessonNN_prod_mart"
+            );
+            println!(
+                "  project run               build curriculum/harborline/project into the prod mart"
+            );
             ExitCode::SUCCESS
         }
     }
@@ -155,6 +171,7 @@ fn run_project(request: ProjectRun) -> ExitCode {
 fn run_lesson(request: LessonReset) -> ExitCode {
     match reset_lesson(&request.run, request.lesson) {
         Ok(name) => {
+            clear_lesson_git(request.lesson);
             println!("reset {name} in {}", request.run.display());
             ExitCode::SUCCESS
         }
@@ -162,6 +179,22 @@ fn run_lesson(request: LessonReset) -> ExitCode {
             eprintln!("{error}");
             ExitCode::from(1)
         }
+    }
+}
+
+fn clear_lesson_git(lesson: u16) {
+    let root = PathBuf::from("curriculum");
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return;
+    };
+    let folder = format!("{lesson:02}");
+    for entry in entries.flatten() {
+        let git = entry
+            .path()
+            .join("lessons")
+            .join(&folder)
+            .join(".cds/git.json");
+        let _ = std::fs::remove_file(git);
     }
 }
 
@@ -203,6 +236,59 @@ fn parse_generate(args: impl Iterator<Item = String>) -> Result<GenerateRequest,
         out: out.unwrap_or_else(|| PathBuf::from("runs/harborline")),
         profile,
     })
+}
+
+fn parse_ide(args: impl Iterator<Item = String>) -> Result<IdeConfig, String> {
+    let mut port = 8106u16;
+    let mut lesson = None;
+    let mut run = PathBuf::from("runs/harborline");
+    let mut curriculum = "harborline".to_string();
+    let mut args = args.peekable();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--port" => port = parse_u16(&next_value(&mut args, "--port")?, "--port")?,
+            "--lesson" => {
+                lesson = Some(parse_u16(&next_value(&mut args, "--lesson")?, "--lesson")?);
+            }
+            "--run" => run = PathBuf::from(next_value(&mut args, "--run")?),
+            "--curriculum" => {
+                curriculum = curriculum_name(&next_value(&mut args, "--curriculum")?)?;
+            }
+            other => return Err(format!("unknown flag '{other}'")),
+        }
+    }
+    if port == 0 {
+        return Err("--port must be from 1 through 65535".to_string());
+    }
+    if lesson == Some(0) {
+        return Err("--lesson must be 1 or more".to_string());
+    }
+    let repo = env::current_dir().map_err(|error| error.to_string())?;
+    let lessons_dir = repo.join("curriculum").join(&curriculum).join("lessons");
+    Ok(IdeConfig {
+        curriculum,
+        lessons_dir,
+        repo,
+        port,
+        lesson,
+        run_dir: run.clone(),
+        run_label: run.display().to_string(),
+    })
+}
+
+fn curriculum_name(value: &str) -> Result<String, String> {
+    let ok = !value.is_empty()
+        && value
+            .chars()
+            .all(|item| item.is_ascii_alphanumeric() || item == '-' || item == '_');
+    if ok {
+        Ok(value.to_string())
+    } else {
+        Err(
+            "--curriculum is one directory name, letters, digits, hyphen, or underscore."
+                .to_string(),
+        )
+    }
 }
 
 fn parse_snowflake(args: impl Iterator<Item = String>) -> Result<SnowflakeRequest, String> {
@@ -251,7 +337,7 @@ fn parse_project(args: impl Iterator<Item = String>) -> Result<ProjectRun, Strin
     match args.next().as_deref() {
         Some("run") => {
             let mut run = PathBuf::from("runs/harborline");
-            let mut project = PathBuf::from("curriculum/harborline");
+            let mut project = PathBuf::from("curriculum/harborline/project");
             while let Some(arg) = args.next() {
                 match arg.as_str() {
                     "--run" => run = PathBuf::from(next_value(&mut args, "--run")?),
@@ -301,16 +387,18 @@ fn usage() {
     eprintln!(
         "\
 Usage:
+  corp-data-sim ide [--lesson N] [--port N] [--run DIR] [--curriculum NAME]
   corp-data-sim generate [--out DIR] [--seed N] [--divisor N] [--months N]
   corp-data-sim snowflake [--run DIR] [--port N]
   corp-data-sim lesson reset N [--run DIR]
   corp-data-sim project run [--run DIR] [--project DIR]
 
+ide serves the Developer IDE. The default port is 8106.
 generate writes the full Harborline company. The default directory is runs/harborline.
 Divisor 1 and 48 months is the full company.
 snowflake serves the catalog and a SQL worksheet. The default port is 8101.
-lesson reset N empties hbl_lesson_prod_mart_NN.
-project run builds curriculum/harborline with rbt and registers the prod mart."
+lesson reset N empties hbl_lessonNN_dev_mart and hbl_lessonNN_prod_mart.
+project run builds curriculum/harborline/project with rbt and registers the prod mart."
     );
 }
 
@@ -362,9 +450,27 @@ mod tests {
     }
 
     #[test]
+    fn parse_ide_defaults_to_port_8106() {
+        let request = parse_ide(std::iter::empty()).unwrap();
+        assert_eq!(request.port, 8106);
+        assert_eq!(request.lesson, None);
+        assert!(
+            request
+                .lessons_dir
+                .ends_with("curriculum/harborline/lessons")
+        );
+        let other = parse_ide(["--curriculum", "acme"].into_iter().map(str::to_string)).unwrap();
+        assert!(other.lessons_dir.ends_with("curriculum/acme/lessons"));
+        assert!(parse_ide(["--curriculum", "../other"].into_iter().map(str::to_string)).is_err());
+    }
+
+    #[test]
     fn parse_project_run_defaults_to_the_finished_project() {
         let request = parse_project(["run"].into_iter().map(str::to_string)).unwrap();
         assert_eq!(request.run, PathBuf::from("runs/harborline"));
-        assert_eq!(request.project, PathBuf::from("curriculum/harborline"));
+        assert_eq!(
+            request.project,
+            PathBuf::from("curriculum/harborline/project")
+        );
     }
 }
