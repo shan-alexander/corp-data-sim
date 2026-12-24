@@ -86,13 +86,13 @@ pub fn landing(cards: &[CurriculumCard], snowflake_url: &str) -> String {
         .unwrap_or_default();
     let body = if cards.is_empty() {
         format!(
-            r#"<main class="gate"><header class="gate-bar"><span class="mark">Corp data sim</span><span>Developer IDE</span><a class="snow" href="{snow}">Snowflake</a></header><p class="lede">No curriculum is in this repo yet.</p></main>{toasts}"#,
+            r#"<main class="gate"><header class="gate-bar"><span class="mark">Corp data sim</span><span>Developer IDE</span><a class="snow" href="{snow}" target="_blank" rel="noopener">Snowflake</a></header><p class="lede">No curriculum is in this repo yet.</p></main>{toasts}"#,
             snow = snow,
             toasts = toasts("", ""),
         )
     } else {
         let mut html = format!(
-            r#"<main class="gate" x-data="cdsKonami()" data-konami="{konami}" @keydown.window="press($event)"><header class="gate-bar"><span class="mark">Corp data sim</span><span>Developer IDE</span><a class="snow" href="{snow}">{snow}</a></header>"#,
+            r#"<main class="gate" x-data="cdsKonami()" data-konami="{konami}" @keydown.window="press($event)"><header class="gate-bar"><span class="mark">Corp data sim</span><span>Developer IDE</span><a class="snow" href="{snow}" target="_blank" rel="noopener">{snow}</a></header>"#,
             konami = escape(&konami),
             snow = snow,
         );
@@ -132,7 +132,7 @@ pub fn curriculum_index(
         &format!("{} lessons", card.title),
         "curriculum",
         &format!(
-            r#"<header class="gate-bar"><a href="/">Corp data sim</a><span class="lesson-name">{title}</span><a class="snow" href="{snow}">Snowflake</a></header>
+            r#"<header class="gate-bar"><a href="/">Corp data sim</a><span class="lesson-name">{title}</span><a class="snow" href="{snow}" target="_blank" rel="noopener">Snowflake</a></header>
 <main class="index">
   <p class="eyebrow">Curriculum</p>
   <h1 class="index-title">{title}</h1>
@@ -303,7 +303,7 @@ pub fn readme_only(curriculum: &str, lesson_id: &str, snowflake_url: &str) -> St
   <div class="mark">{curriculum}</div>
   <h1>Lesson {id}</h1>
   <a href="/{curriculum}/">Lessons</a>
-  <a class="snow" href="{snow}">Snowflake</a>
+  <a class="snow" href="{snow}" target="_blank" rel="noopener">Snowflake</a>
 </header>
 <main class="home">
   <p>Lesson {id} still uses its README as the brief. The lesson pane and the pebbles land when that lesson is split.</p>
@@ -325,8 +325,8 @@ pub fn workspace(page: &Page) -> String {
             r#"<form class="editor-form" {attrs}>
   <input type="hidden" name="path" value="{path}">
   <input type="hidden" name="pebble" value="{pebble}">
+  <div class="editor-bar"><button type="submit">Save</button>{yaml}<button type="submit" form="rbt-run">Run rbt</button><span class="muted">Push publishes the dev mart. Restart Snowflake so the tree reloads.</span></div>
   {editor_field}
-  <div class="editor-bar"><button type="submit">Save</button></div>
 </form>"#,
             attrs = post_attrs(&save_url),
             path = escape(&open.path),
@@ -335,13 +335,16 @@ pub fn workspace(page: &Page) -> String {
                 "ghost-block",
                 "Write the model, then Save. Run rbt builds it.",
                 &format!(
-                    r#"<textarea name="content" spellcheck="false" aria-label="{path}" @input="sync()" x-init="sync()">{content}</textarea>"#,
+                    r#"<textarea name="content" spellcheck="false" aria-label="{path}" data-comment="{comment}" data-lang="{lang}" @input="sync()" x-init="sync()">{content}</textarea>"#,
                     path = escape(&open.path),
+                    comment = escape(editor_comment(&open.path)),
+                    lang = escape(editor_lang(&open.path)),
                     content = escape(&open.content),
                 ),
             ),
+            yaml = yaml_button(&page.curriculum, &page.lesson_id, &open.path),
         ),
-        None => r#"<p class="empty-ide">Open a SQL file from the menu.</p>"#.to_string(),
+        None => r#"<div class="editor-bar"><button type="submit" form="rbt-run">Run rbt</button><span class="muted">Push publishes the dev mart. Restart Snowflake so the tree reloads.</span></div><p class="empty-ide">Open a SQL file from the menu.</p>"#.to_string(),
     };
     let file_label = match &page.open {
         Some(open) => format!(
@@ -364,14 +367,14 @@ pub fn workspace(page: &Page) -> String {
         &format!("{} · Developer IDE", page.title),
         "ide",
         &format!(
-            r#"<div x-data="{{ git: false, openGit() {{ var box = document.querySelector('textarea[name=content]'); window.cdsEditorSnap = box ? box.value : null; this.git = true }} }}" x-effect="if (git) $nextTick(() => {{ var cmd = document.querySelector('input[name=command]'); if (cmd) cmd.focus() }}); if (!git && window.cdsGitRefresh) {{ var box = document.querySelector('textarea[name=content]'); var same = !box || box.value === window.cdsEditorSnap; window.cdsGitRefresh = false; if (same) window.location.reload() }}" @keydown.escape.window="git = false">
+            r#"<div class="shell" x-data="{{ git: false, openGit() {{ cdsBranchOpen(); this.git = true }} }}" x-effect="if (git) $nextTick(() => {{ var cmd = document.querySelector('input[name=command]'); if (cmd) cmd.focus() }}); if (!git) cdsBranchClose()" @keydown.escape.window="git = false">
 <header>
   <div class="mark">{curriculum}</div>
   <h1>Developer IDE</h1>
   <span class="lesson-name">{title}</span>
   <a href="/{curriculum}/">Lessons</a>
   {gitbar}
-  <a class="snow" href="{snow}">Snowflake</a>
+  <a class="snow" href="{snow}" target="_blank" rel="noopener">Snowflake</a>
 </header>
 <div class="workspace" id="workspace">
   <input class="menu-toggle" type="checkbox" id="menu-toggle" aria-controls="menu">
@@ -401,11 +404,9 @@ pub fn workspace(page: &Page) -> String {
     <section id="ide" data-pane="ide" aria-label="SQL">
       <div class="pane-head"><span>SQL</span>{file_label}</div>
       <div class="editor">{editor}</div>
-      <form class="run" method="post" action="{run_url}">
+      <form id="rbt-run" class="run" method="post" action="{run_url}">
         <input type="hidden" name="pebble" value="{pebble}">
         <input type="hidden" name="path" value="{path}">
-        <button type="submit">Run rbt</button>
-        <span class="muted">Push publishes the dev mart. Restart Snowflake so the tree reloads.</span>
       </form>
       <pre class="output" aria-label="rbt output">{output}</pre>
     </section>
@@ -417,7 +418,7 @@ pub fn workspace(page: &Page) -> String {
 <footer>
   <span>Lesson {id}</span>
   <span>{run_label}</span>
-  <a href="{snow}">Snowflake</a>
+  <a href="{snow}" target="_blank" rel="noopener">Snowflake</a>
 </footer>
 </div>"#,
             curriculum = escape(&page.curriculum),
@@ -966,6 +967,34 @@ fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+fn editor_comment(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "yaml" | "yml" => "# ",
+        "sql" => "-- ",
+        _ => "",
+    }
+}
+
+fn editor_lang(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "yaml" | "yml" => "yaml",
+        "sql" => "sql",
+        _ => "",
+    }
+}
+
+fn yaml_button(curriculum: &str, lesson_id: &str, path: &str) -> String {
+    let lower = path.rsplit('.').next().unwrap_or("");
+    if lower != "yaml" && lower != "yml" {
+        return String::new();
+    }
+    let url = action_url(curriculum, lesson_id, "yaml");
+    format!(
+        r#"<button type="button" class="yaml-check" hx-post="{url}" hx-swap="none" hx-include="closest form">Check YAML</button>"#,
+        url = escape(&url),
+    )
+}
+
 fn document(title: &str, class: &str, body: &str) -> String {
     format!(
         r#"<!DOCTYPE html>
@@ -1032,6 +1061,7 @@ body {
 header, footer {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 16px;
   min-height: 40px;
   padding: 0 14px;
@@ -1046,7 +1076,9 @@ h1 { margin: 0; font-size: 14px; font-weight: 600; }
 a { color: #6cb6ff; text-decoration: none; }
 a:hover { text-decoration: underline; }
 .snow { margin-left: auto; }
-.workspace { flex: 1; display: flex; min-height: 0; }
+body:has(.shell) { overflow: hidden; }
+.shell { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.workspace { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .menu-toggle { position: absolute; opacity: 0; pointer-events: none; }
 #menu {
   width: 260px;
@@ -1056,6 +1088,7 @@ a:hover { text-decoration: underline; }
   background: #252526;
   border-right: 1px solid #111;
   min-height: 0;
+  overflow: hidden;
 }
 #menu-body { overflow: auto; flex: 1; padding-bottom: 24px; }
 .menu-toggle:checked + #menu { width: 40px; }
@@ -1121,6 +1154,11 @@ a:hover { text-decoration: underline; }
   50% { box-shadow: 0 0 0 2px #b8ffe9, 0 0 22px rgba(57, 243, 195, 0.95); }
 }
 .pulse-breathe { animation: cds-breathe 1.8s ease-in-out infinite; }
+@keyframes cds-branch-fade {
+  0%, 55% { box-shadow: 0 0 0 2px #b8ffe9, 0 0 18px rgba(57, 243, 195, 0.9); }
+  100% { box-shadow: 0 0 0 0 rgba(57, 243, 195, 0); }
+}
+.branch-flash { animation: cds-branch-fade 1.7s ease-out 1 forwards; }
 .coach { position: relative; display: inline-flex; }
 .cuby-point {
   position: absolute;
@@ -1148,13 +1186,22 @@ a:hover { text-decoration: underline; }
   flex: 1;
   display: grid;
   grid-template-columns: minmax(280px, 1fr) 6px minmax(320px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 .split { cursor: col-resize; background: #111; }
 .split:hover, .split:focus { background: #0e639c; }
 .pane-head, #lesson, #ide { min-width: 0; min-height: 0; }
-#lesson, #ide { display: flex; flex-direction: column; background: #1e1e1e; }
+#lesson, #ide {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: #1e1e1e;
+}
 .engage {
   display: flex;
   flex-wrap: wrap;
@@ -1186,6 +1233,7 @@ a:hover { text-decoration: underline; }
 .pane-head {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 10px;
   min-height: 35px;
   padding: 0 12px;
@@ -1195,9 +1243,8 @@ a:hover { text-decoration: underline; }
 }
 .file-name { color: white; }
 .close { margin-left: auto; color: #bbbbbb; padding: 0 6px; }
-.editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.editor { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .empty-ide { margin: 24px; color: #9aa0a6; }
-#lesson { overflow: hidden; }
 .lesson-scroll { flex: 1; min-height: 0; overflow: auto; }
 .prose { padding: 22px 28px 48px; overflow: visible; }
 .prose h1 { font-size: 28px; font-weight: 600; margin: 0 0 12px; }
@@ -1208,25 +1255,35 @@ a:hover { text-decoration: underline; }
 .prose pre { padding: 12px; overflow: auto; }
 .prose code { padding: 0 4px; }
 .prose details { margin: 16px 0; border: 1px solid #333; padding: 8px 12px; background: #252526; }
-.editor-form { height: 100%; display: flex; flex-direction: column; }
+.editor-form { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 textarea {
   flex: 1;
   width: 100%;
-  min-height: 240px;
+  min-height: 0;
+  height: 100%;
   resize: none;
+  overflow: auto;
   border: 0;
   padding: 16px 18px;
   background: #1e1e1e;
   color: #d4d4d4;
   font: 14px/1.5 Consolas, ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 2;
 }
-.editor-bar, .run {
+.editor-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  flex: none;
   gap: 12px;
   padding: 8px 12px;
   background: #252526;
+  border-bottom: 1px solid #111;
 }
+.editor-bar .muted { flex: 1 1 180px; }
+form.run { margin: 0; height: 0; overflow: hidden; }
 button {
   background: #0e639c;
   color: white;
@@ -1237,7 +1294,9 @@ button {
 }
 button:hover { background: #1177bb; }
 .output {
-  height: 180px;
+  flex: 0 1 180px;
+  min-height: 88px;
+  max-height: 28%;
   margin: 0;
   overflow: auto;
   padding: 10px 12px;
@@ -1319,7 +1378,7 @@ button.icon-btn:hover { background: #333; color: white; }
 .pop-x:hover { background: #f14c4c; color: white; }
 .ghost-field { position: relative; display: flex; min-width: 0; }
 .ghost-line { flex: 1 0 100%; background: #1e1e1e; }
-.ghost-block { flex: 1; min-height: 0; }
+.ghost-block { flex: 1; min-height: 0; overflow: hidden; }
 .ghost-command { flex: 1; background: #07110e; border: 1px solid #245c48; border-radius: 6px; }
 .ghost-face {
   position: absolute;
@@ -1333,6 +1392,30 @@ button.icon-btn:hover { background: #333; color: white; }
 .ghost-block .ghost-face { white-space: pre-wrap; padding: 16px 18px; font: 14px/1.5 Consolas, ui-monospace, monospace; }
 .ghost-command .ghost-face, .ghost-line .ghost-face { padding: 8px 10px; font: 14px/1.45 Consolas, ui-monospace, monospace; }
 .ghost-field input, .ghost-field textarea { position: relative; z-index: 2; background: transparent; width: 100%; }
+.hl {
+  position: absolute;
+  z-index: 2;
+  top: 16px;
+  left: 18px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 2;
+  font: 14px/1.5 Consolas, ui-monospace, monospace;
+  color: #d7efe6;
+}
+textarea.hl-input { z-index: 3; color: transparent; caret-color: #f4fff8; }
+textarea.hl-input::selection, textarea.hl-input::-moz-selection { background: rgba(255, 77, 141, 0.35); color: transparent; }
+.tok-comment { color: #8d7eaa; font-style: italic; }
+.tok-keyword { color: #ff4d8d; }
+.tok-key { color: #5ef2c4; }
+.tok-string { color: #ffd56a; }
+.tok-number { color: #7ee7ff; }
+.tok-bool { color: #ff9a4a; }
+.tok-punct { color: #c9b6ff; }
 .ghost-line input { background: transparent; border: 1px solid #3c3c3c; color: #d4d4d4; padding: 8px 10px; font: 14px/1.45 Consolas, ui-monospace, monospace; }
 .ghost-command input { border: 0; color: #f4fff9; padding: 8px 10px; font-family: Consolas, ui-monospace, monospace; }
 .toasts {
@@ -1611,7 +1694,305 @@ function cdsToasts() {
 "#;
 
 const SCRIPT: &str = r#"
+function cdsBranchOpen() {
+  var name = document.getElementById("branch-name");
+  window.cdsBranchWas = name ? name.textContent : "";
+  var box = document.querySelector("textarea[name=content]");
+  window.cdsEditorSnap = box ? box.value : null;
+}
+function cdsBranchClose() {
+  if (!window.cdsGitRefresh) return;
+  var chip = document.getElementById("branch-chip");
+  var now = chip ? chip.textContent.trim() : "";
+  var was = (window.cdsBranchWas || "").trim();
+  var celebrate = was === "dev" && now !== "" && now !== "dev";
+  var box = document.querySelector("textarea[name=content]");
+  var same = !box || box.value === window.cdsEditorSnap;
+  window.cdsGitRefresh = false;
+  if (!same) {
+    if (celebrate && chip) {
+      chip.classList.remove("step-next", "pulse-breathe");
+      var point = chip.parentNode && chip.parentNode.querySelector(".cuby-point");
+      if (point) point.remove();
+      chip.classList.remove("branch-flash");
+      void chip.offsetWidth;
+      chip.classList.add("branch-flash");
+    }
+    return;
+  }
+  if (celebrate) sessionStorage.setItem("cdsBranchFlash", "1");
+  window.location.reload();
+}
+function cdsToggleComment(area) {
+  var prefix = area.getAttribute("data-comment") || "";
+  if (!prefix) return;
+  var value = area.value.replace(/\r\n/g, "\n");
+  var start = area.selectionStart;
+  var end = area.selectionEnd;
+  var lineStart = value.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+  var lineEnd = end;
+  if (end > start && value.charAt(end - 1) === "\n") lineEnd = end - 1;
+  var sliceEnd = value.indexOf("\n", lineEnd);
+  if (sliceEnd === -1) sliceEnd = value.length;
+  var lines = value.slice(lineStart, sliceEnd).split("\n");
+  var token = prefix.slice(0, prefix.length - 1);
+  function commented(line) {
+    var index = 0;
+    while (line.charAt(index) === " " || line.charAt(index) === "\t") index += 1;
+    return line.slice(index).indexOf(token) === 0;
+  }
+  var meaningful = false;
+  var all = true;
+  for (var n = 0; n < lines.length; n++) {
+    if (lines[n].trim() === "") continue;
+    meaningful = true;
+    if (!commented(lines[n])) all = false;
+  }
+  var removing = meaningful && all;
+  var next = lines.map(function (line) {
+    var index = 0;
+    while (line.charAt(index) === " " || line.charAt(index) === "\t") index += 1;
+    var lead = line.slice(0, index);
+    var rest = line.slice(index);
+    if (removing) {
+      if (rest.indexOf(token) === 0) {
+        rest = rest.slice(token.length);
+        if (rest.charAt(0) === " ") rest = rest.slice(1);
+      }
+      return lead + rest;
+    }
+    return lead + prefix + rest;
+  });
+  var replaced = next.join("\n");
+  area.value = value.slice(0, lineStart) + replaced + value.slice(sliceEnd);
+  area.selectionStart = lineStart;
+  area.selectionEnd = lineStart + replaced.length;
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+}
+var cdsHash = String.fromCharCode(35);
+function cdsEsc(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function cdsSpan(kind, text) {
+  if (!text) return "";
+  return '<span class="tok-' + kind + '">' + cdsEsc(text) + '</span>';
+}
+function cdsReadQuoted(text, start) {
+  var quote = text.charAt(start);
+  var j = start + 1;
+  while (j < text.length) {
+    if (text.charAt(j) === "\\" && quote === '"') { j += 2; continue; }
+    if (text.charAt(j) === quote) {
+      if (quote === "'" && text.charAt(j + 1) === "'") { j += 2; continue; }
+      return j + 1;
+    }
+    j += 1;
+  }
+  return text.length;
+}
+function cdsSplitYamlComment(line) {
+  var quote = "";
+  for (var i = 0; i < line.length; i++) {
+    var ch = line.charAt(i);
+    if (quote) {
+      if (ch === "\\" && quote === '"') { i += 1; continue; }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === cdsHash) return [line.slice(0, i), line.slice(i)];
+  }
+  return [line, ""];
+}
+function cdsYamlScalar(text) {
+  var i = 0;
+  var out = "";
+  while (i < text.length) {
+    var ch = text.charAt(i);
+    if (ch === " " || ch === "\t") { out += ch; i += 1; continue; }
+    if (ch === '"' || ch === "'") {
+      var end = cdsReadQuoted(text, i);
+      out += cdsSpan("string", text.slice(i, end));
+      i = end;
+      continue;
+    }
+    if ("[]{},|>".indexOf(ch) >= 0) { out += cdsSpan("punct", ch); i += 1; continue; }
+    var j = i;
+    while (j < text.length && " \t,[]{}".indexOf(text.charAt(j)) < 0 && text.charAt(j) !== '"' && text.charAt(j) !== "'") j += 1;
+    var word = text.slice(i, j);
+    var low = word.toLowerCase();
+    if (/^(?:true|false|yes|no|on|off|null|~)$/.test(low)) out += cdsSpan("bool", word);
+    else if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(word)) out += cdsSpan("number", word);
+    else out += cdsEsc(word);
+    i = j;
+  }
+  return out;
+}
+function cdsYamlCode(code) {
+  var i = 0;
+  var out = "";
+  while (code.charAt(i) === " " || code.charAt(i) === "\t") i += 1;
+  out += cdsEsc(code.slice(0, i));
+  if (code.charAt(i) === "-" && (i + 1 >= code.length || code.charAt(i + 1) === " " || code.charAt(i + 1) === "\t")) {
+    out += cdsSpan("punct", "-");
+    i += 1;
+    var spaces = i;
+    while (code.charAt(i) === " " || code.charAt(i) === "\t") i += 1;
+    out += cdsEsc(code.slice(spaces, i));
+  }
+  if (i >= code.length) return out;
+  if (/^\s*(?:---|\.\.\.)\s*$/.test(code)) return cdsSpan("punct", code);
+  if (code.charAt(i) === '"' || code.charAt(i) === "'") {
+    var quoted = cdsReadQuoted(code, i);
+    if (code.charAt(quoted) === ":") {
+      out += cdsSpan("key", code.slice(i, quoted));
+      out += cdsSpan("punct", ":");
+      return out + cdsYamlScalar(code.slice(quoted + 1));
+    }
+  }
+  var colon = code.indexOf(":", i);
+  if (colon > i && /^[^\s:#\[\]\{\},]+$/.test(code.slice(i, colon))) {
+    out += cdsSpan("key", code.slice(i, colon));
+    out += cdsSpan("punct", ":");
+    return out + cdsYamlScalar(code.slice(colon + 1));
+  }
+  return out + cdsYamlScalar(code.slice(i));
+}
+function cdsYamlIndent(line) {
+  var n = 0;
+  while (line.charAt(n) === " " || line.charAt(n) === "\t") n += 1;
+  return n;
+}
+function cdsHighlightYaml(text) {
+  var lines = text.split("\n");
+  var out = [];
+  var blockAt = -1;
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (blockAt >= 0) {
+      var indent = cdsYamlIndent(line);
+      if (line.trim() !== "" && indent <= blockAt) blockAt = -1;
+      else { out.push(cdsSpan("string", line)); continue; }
+    }
+    var parts = cdsSplitYamlComment(line);
+    out.push(cdsYamlCode(parts[0]) + (parts[1] ? cdsSpan("comment", parts[1]) : ""));
+    if (/[|>][+-]?\s*$/.test(parts[0])) blockAt = cdsYamlIndent(line);
+  }
+  return out.join("\n");
+}
+function cdsHighlightSql(text) {
+  var words = "select from where join left right full inner outer cross on and or not as case when then else end group by order limit offset with insert into update delete create replace view union all distinct is in exists between like ilike having over partition rows range unbounded preceding following current row coalesce cast try_cast count sum avg min max true false null using lateral window qualify recursive values set primary key references desc asc nulls first last filter within except intersect fetch row_number rank dense_rank lag lead ntile first_value last_value date_trunc current_date current_timestamp lower upper trim concat substring nullif greatest least abs round floor ceil ref source".split(" ");
+  var keywords = {};
+  for (var n = 0; n < words.length; n++) keywords[words[n]] = true;
+  var i = 0;
+  var out = "";
+  while (i < text.length) {
+    var ch = text.charAt(i);
+    var next = text.charAt(i + 1);
+    if (ch === "-" && next === "-") {
+      var end = text.indexOf("\n", i);
+      if (end < 0) end = text.length;
+      out += cdsSpan("comment", text.slice(i, end));
+      i = end;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      var close = text.indexOf("*/", i + 2);
+      var stop = close < 0 ? text.length : close + 2;
+      out += cdsSpan("comment", text.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (ch === "{" && next === cdsHash) {
+      var jinja = text.indexOf(cdsHash + "}", i + 2);
+      var done = jinja < 0 ? text.length : jinja + 2;
+      out += cdsSpan("comment", text.slice(i, done));
+      i = done;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      var qend = cdsReadQuoted(text, i);
+      out += cdsSpan(ch === "'" ? "string" : "key", text.slice(i, qend));
+      i = qend;
+      continue;
+    }
+    if (ch === "{" && (next === "{" || next === "%")) { out += cdsSpan("punct", ch + next); i += 2; continue; }
+    if ((ch === "}" || ch === "%") && next === "}") { out += cdsSpan("punct", ch + next); i += 2; continue; }
+    if (/[0-9]/.test(ch)) {
+      var num = i + 1;
+      while (/[0-9]/.test(text.charAt(num))) num += 1;
+      if (text.charAt(num) === "." && /[0-9]/.test(text.charAt(num + 1))) {
+        num += 2;
+        while (/[0-9]/.test(text.charAt(num))) num += 1;
+      }
+      out += cdsSpan("number", text.slice(i, num));
+      i = num;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      var wordEnd = i + 1;
+      while (/[A-Za-z0-9_]/.test(text.charAt(wordEnd))) wordEnd += 1;
+      var word = text.slice(i, wordEnd);
+      out += keywords[word.toLowerCase()] ? cdsSpan("keyword", word) : cdsEsc(word);
+      i = wordEnd;
+      continue;
+    }
+    if ("(),.;=<>+-*/|".indexOf(ch) >= 0) { out += cdsSpan("punct", ch); i += 1; continue; }
+    out += cdsEsc(ch);
+    i += 1;
+  }
+  return out;
+}
+function cdsMoveHighlight(area) {
+  var pre = area.parentNode && area.parentNode.querySelector(".hl");
+  if (!pre) return;
+  var style = window.getComputedStyle(area);
+  var padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  pre.style.top = style.paddingTop;
+  pre.style.left = style.paddingLeft;
+  pre.style.width = Math.max(0, area.clientWidth - padX) + "px";
+  pre.style.transform = "translate(" + (-area.scrollLeft) + "px," + (-area.scrollTop) + "px)";
+}
+function cdsPaintEditor(area) {
+  var lang = area.getAttribute("data-lang") || "";
+  if (lang !== "yaml" && lang !== "sql") return;
+  var parent = area.parentNode;
+  if (!parent) return;
+  var pre = parent.querySelector(".hl");
+  if (!pre) {
+    pre = document.createElement("pre");
+    pre.className = "hl";
+    pre.setAttribute("aria-hidden", "true");
+    parent.insertBefore(pre, area);
+  }
+  var value = area.value.replace(/\r\n/g, "\n");
+  pre.innerHTML = lang === "yaml" ? cdsHighlightYaml(value) : cdsHighlightSql(value);
+  area.classList.add("hl-input");
+  cdsMoveHighlight(area);
+}
 (function () {
+  if (sessionStorage.getItem("cdsBranchFlash") === "1") {
+    sessionStorage.removeItem("cdsBranchFlash");
+    var flashed = document.getElementById("branch-chip");
+    if (flashed) flashed.classList.add("branch-flash");
+  }
+  document.addEventListener("keydown", function (event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key !== "/") return;
+    var ide = document.getElementById("ide");
+    var area = ide ? ide.querySelector("textarea") : null;
+    if (!area || document.activeElement !== area) return;
+    event.preventDefault();
+    cdsToggleComment(area);
+  });
+  var yaml = document.querySelector(".yaml-check");
+  if (yaml && !window.htmx) {
+    yaml.addEventListener("click", function () {
+      var form = yaml.closest("form");
+      if (!form) return;
+      form.setAttribute("action", yaml.getAttribute("hx-post"));
+      form.submit();
+    });
+  }
   var box = document.getElementById("menu-toggle");
   var panes = document.getElementById("panes");
   var split = document.getElementById("split");
@@ -1623,13 +2004,14 @@ const SCRIPT: &str = r#"
       localStorage.setItem(menuKey, box.checked ? "collapsed" : "open");
     });
   }
-  var engageForms = document.querySelectorAll(".engage form");
+  var engageForms = document.querySelectorAll(".engage form, .step-card form");
   for (var i = 0; i < engageForms.length; i++) {
     engageForms[i].addEventListener("submit", function (event) {
       var ide = document.getElementById("ide");
       var area = ide ? ide.querySelector("textarea") : null;
       if (!area || area.value === area.defaultValue || !area.form) return;
       event.preventDefault();
+      event.stopImmediatePropagation();
       var pending = event.currentTarget;
       var body = new URLSearchParams(new FormData(area.form));
       fetch(area.form.action, { method: "POST", body: body, redirect: "manual" }).then(function (response) {
@@ -1637,7 +2019,15 @@ const SCRIPT: &str = r#"
           pending.submit();
         }
       });
-    });
+    }, true);
+  }
+  var editorPane = document.getElementById("ide");
+  var code = editorPane ? editorPane.querySelector("textarea") : null;
+  if (code) {
+    cdsPaintEditor(code);
+    code.addEventListener("input", function () { cdsPaintEditor(code); });
+    code.addEventListener("scroll", function () { cdsMoveHighlight(code); });
+    if (window.ResizeObserver) new ResizeObserver(function () { cdsMoveHighlight(code); }).observe(code);
   }
   if (!split || !panes) return;
   var saved = localStorage.getItem(widthKey);

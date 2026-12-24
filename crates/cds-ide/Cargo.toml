@@ -9,6 +9,7 @@ axum = "0.8"
 cds-world = { path = "../cds-world" }
 pulldown-cmark = "0.13"
 serde = { workspace = true, features = ["derive"] }
+serde_yaml = "0.9"
 thiserror.workspace = true
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 

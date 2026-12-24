@@ -68,6 +68,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(hint),
         )
         .route(
+            "/{curriculum}/lessons/{lesson}/yaml",
+            axum::routing::post(yaml_check),
+        )
+        .route(
             "/{curriculum}/lessons/{lesson}/git",
             axum::routing::post(git_command),
         )
@@ -257,6 +261,7 @@ struct LessonQuery {
     saved: Option<String>,
     notice: Option<String>,
     alert: Option<String>,
+    ok: Option<String>,
 }
 
 async fn lesson_page(
@@ -270,6 +275,8 @@ async fn lesson_page(
     };
     let (notice, kind) = if let Some(alert) = query.alert.filter(|value| !value.is_empty()) {
         (alert, "error")
+    } else if let Some(ok) = query.ok.filter(|value| !value.is_empty()) {
+        (ok, "ok")
     } else {
         let text = notice_text(query.notice.as_deref(), query.saved.as_deref() == Some("1"));
         let kind = if text.is_empty() { "" } else { "ok" };
@@ -622,6 +629,77 @@ async fn hint(
         ),
         None,
     )
+}
+
+#[derive(Deserialize)]
+struct YamlForm {
+    path: String,
+    content: String,
+    pebble: Option<String>,
+}
+
+async fn yaml_check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    UrlPath(course): UrlPath<CoursePath>,
+    Form(form): Form<YamlForm>,
+) -> Response {
+    let (number, _lessons) = match open_course(&state, &course.curriculum, &course.lesson) {
+        Ok(course) => course,
+        Err(response) => return response,
+    };
+    let back = lesson_target(
+        &course.curriculum,
+        number,
+        form.pebble.as_deref(),
+        Some(form.path.trim()),
+        None,
+    );
+    let name = form.path.trim();
+    if !name.ends_with(".yaml") && !name.ends_with(".yml") {
+        return stay(
+            &headers,
+            &back,
+            "error",
+            "Check YAML is for a .yaml or .yml file.",
+        );
+    }
+    match yaml_problem(&form.content) {
+        None => stay(&headers, &back, "ok", "YAML is valid."),
+        Some(error) => stay(
+            &headers,
+            &back,
+            "error",
+            &format!("YAML is not valid. {error}"),
+        ),
+    }
+}
+
+fn yaml_problem(text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    serde_yaml::from_str::<serde_yaml::Value>(text)
+        .err()
+        .map(|error| error.to_string())
+}
+
+fn stay(headers: &HeaderMap, target: &str, kind: &str, text: &str) -> Response {
+    if headers.get("hx-request").is_some() {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header("hx-reswap", "none")
+            .header("hx-trigger", alert_trigger_kind(kind, text))
+            .body(axum::body::Body::empty())
+            .unwrap_or_else(|_| {
+                fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not build the response.",
+                )
+            });
+    }
+    let key = if kind == "ok" { "ok" } else { "alert" };
+    Redirect::to(&append_query(target, key, &html::query_encode(text))).into_response()
 }
 
 fn lesson_target(
@@ -1258,14 +1336,14 @@ fn notice_text(code: Option<&str>, saved: bool) -> String {
         Some("renamed") => "Renamed.".to_string(),
         Some("deleted") => "Deleted.".to_string(),
         Some(code) if let Some(chunk) = code.strip_prefix("hint-more-") => {
-            format!("Inserted hint {chunk}. Another chunk is still hidden.")
+            format!("Inserted hint {chunk}. It sits at the top. Another chunk is still hidden.")
         }
         Some(code)
             if let Some(chunk) = code.strip_prefix("hint-")
                 && !chunk.is_empty()
                 && chunk.chars().all(|item| item.is_ascii_digit()) =>
         {
-            format!("Inserted hint {chunk} as comments. Type over them when you are ready.")
+            format!("Inserted hint {chunk}. It sits at the top. Your text stays below it.")
         }
         Some("hint-hidden") => "Removed the untouched hint.".to_string(),
         Some("hint-edited") => "That hint was edited, so it stays in the file.".to_string(),
@@ -1542,6 +1620,14 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../curriculum/harborline/lessons")
     }
 
+    #[test]
+    fn yaml_problem_accepts_a_mapping_and_rejects_a_broken_nest() {
+        assert!(yaml_problem("").is_none());
+        assert!(yaml_problem("# only a comment\n").is_none());
+        assert!(yaml_problem("version: 2\nsources:\n  - name: sfdc\n").is_none());
+        assert!(yaml_problem("sources: [\n").is_some());
+    }
+
     #[tokio::test]
     async fn home_lists_lesson_one_and_the_workspace_is_split() {
         let lessons = repo_lessons();
@@ -1618,7 +1704,19 @@ mod tests {
         assert!(lesson.contains("Open a SQL file from the menu."));
         assert!(lesson.contains("<details>"));
         assert!(lesson.contains("http://127.0.0.1:8101"));
-        assert!(!lesson.contains("Start dim_employee.sql"));
+        let sources_text =
+            fs::read_to_string(repo_lessons().join("01/sources/sources.yaml")).unwrap_or_default();
+        let sources_pass = sources_text.lines().any(|line| {
+            let trimmed = line.trim();
+            !trimmed.is_empty()
+                && !trimmed.starts_with('#')
+                && trimmed.contains("hbl_analytics_prod_ingest")
+        });
+        if sources_pass {
+            assert!(lesson.contains("Start dim_employee.sql"));
+        } else {
+            assert!(!lesson.contains("Start dim_employee.sql"));
+        }
         assert!(!lesson.contains("database: hbl_analytics_prod_ingest"));
         assert!(!lesson.contains("<textarea"));
 
@@ -1632,7 +1730,7 @@ mod tests {
             .await
             .unwrap();
         let user = body(user).await;
-        assert!(user.contains("Finish Start a feature branch"));
+        assert!(user.contains("before this step"));
         assert!(user.contains(r#"data-step="locked""#));
         assert!(user.contains(">Users</a>"));
         assert!(!user.contains("A Salesforce user is a login"));

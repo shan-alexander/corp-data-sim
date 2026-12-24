@@ -225,14 +225,7 @@ pub fn show_next_hint(root: &Path, step: &StepDoc) -> Result<HintEffect, IdeErro
         return Ok(HintEffect::Complete(step.creates.clone()));
     };
     let block = hint_block(&step.creates, index + 1, &step.hints[index]);
-    let mut next = existing;
-    if !next.is_empty() && !next.ends_with('\n') {
-        next.push('\n');
-    }
-    if !next.is_empty() {
-        next.push('\n');
-    }
-    next.push_str(&block);
+    let next = place_hint(&existing, &block);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -403,6 +396,62 @@ fn hint_block(path: &str, number: usize, hint: &str) -> String {
     out
 }
 
+/// Put the hint above text the student already wrote. A hint already at the top stays put.
+fn place_hint(existing: &str, block: &str) -> String {
+    let existing = existing.replace("\r\n", "\n");
+    let mut block = block.replace("\r\n", "\n");
+    if !block.ends_with('\n') {
+        block.push('\n');
+    }
+    if existing.contains(block.trim_end()) {
+        return existing;
+    }
+    let (hints, rest) = split_leading_hints(&existing);
+    let mut next = hints;
+    next.push_str(&block);
+    if !rest.is_empty() {
+        if !next.ends_with("\n\n") {
+            next.push('\n');
+        }
+        next.push_str(&rest);
+        if !next.ends_with('\n') {
+            next.push('\n');
+        }
+    }
+    next
+}
+
+fn split_leading_hints(text: &str) -> (String, String) {
+    let mut rest = text.trim_start_matches('\n').to_string();
+    let mut hints = String::new();
+    while let Some(end) = leading_hint_end(&rest) {
+        hints.push_str(&rest[..end]);
+        if !hints.ends_with('\n') {
+            hints.push('\n');
+        }
+        rest = rest[end..].trim_start_matches('\n').to_string();
+    }
+    (hints, rest)
+}
+
+fn leading_hint_end(text: &str) -> Option<usize> {
+    let first = text.lines().next()?.trim();
+    if first.contains("cds-hint-end:") {
+        return None;
+    }
+    first
+        .strip_prefix("# cds-hint:")
+        .or_else(|| first.strip_prefix("-- cds-hint:"))?;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        offset += line.len();
+        if line.contains("cds-hint-end:") {
+            return Some(offset);
+        }
+    }
+    None
+}
+
 fn remove_block(text: &str, number: usize, expected: &str) -> Option<String> {
     let normalized = text.replace("\r\n", "\n");
     let expected = expected.trim_end();
@@ -516,6 +565,31 @@ mod tests {
         assert!(matches!(effect, HintEffect::Edited(_)));
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("version: 9"));
+    }
+
+    #[test]
+    fn show_hint_prepends_above_text_the_student_already_typed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let step = sources_step();
+        let path = root.join("sources/sources.yaml");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "name: mine\n").unwrap();
+        show_next_hint(root, &step).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let hint = text.find("# cds-hint: 1").unwrap();
+        let mine = text.find("name: mine").unwrap();
+        assert!(hint < mine);
+        show_next_hint(root, &step).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let first = text.find("# cds-hint: 1").unwrap();
+        let second = text.find("# cds-hint: 2").unwrap();
+        let mine = text.find("name: mine").unwrap();
+        assert!(first < second && second < mine);
+        let before = text.clone();
+        let effect = show_next_hint(root, &step).unwrap();
+        assert!(matches!(effect, HintEffect::Complete(_)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
     }
 
     #[test]

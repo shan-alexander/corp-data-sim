@@ -7,7 +7,7 @@ aliases: [lesson-steps]
 
 ## Status
 
-Accepted (2026-11-28). Where a curriculum's lessons and finished project live is [[docs/adr/0015-curriculum-directories]]. Lesson URLs and file alerts are [[docs/adr/0016-alpine-and-htmx]]. A branch step and the git record are [[docs/adr/0017-lesson-git-and-marts]].
+Accepted (2026-11-28). Where a curriculum's lessons and finished project live is [[docs/adr/0015-curriculum-directories]]. Lesson URLs and file alerts are [[docs/adr/0016-alpine-and-htmx]]. A branch step and the git record are [[docs/adr/0017-lesson-git-and-marts]]. Show hint inserts the next chunk at the top of the file, above text the student already typed. Ctrl+/ toggles a line comment in the editor. Check YAML reports whether a `.yaml` file parses, and does not save it.
 
 ## Context
 
@@ -73,7 +73,7 @@ The progress root defaults to the lesson directory. `.cds/ui.json` keeps `root`.
 
 Tutorial off: the lesson pane names the current step. The gate still holds.
 
-Tutorial on: that step is drawn with a neon outline, in the lesson pane and on the file or the New file field it will create. Show hint appends the next chunk as comment lines between `cds-hint:` and `cds-hint-end:` markers. The comments are a no-op. Hide hint removes the last chunk only when those lines are still the placeholder. A chunk the student has typed over stays. Show hint can be pressed once per chunk, so the student can take the first piece and write the rest.
+Tutorial on: that step is drawn with a neon outline, in the lesson pane and on the file or the New file field it will create. Show hint inserts the next chunk as comment lines at the top of the file, between `cds-hint:` and `cds-hint-end:` markers, and pushes existing text down. The comments are a no-op. Hide hint removes the last chunk only when those lines are still the placeholder. A chunk the student has typed over stays. Show hint can be pressed once per chunk, so the student can take the first piece and write the rest.
 
 ### Files
 
