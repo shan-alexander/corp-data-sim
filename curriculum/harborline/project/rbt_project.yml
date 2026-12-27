@@ -1,4 +1,4 @@
-# Finished Harborline project. Lesson 1 is people and accounts. Lesson 2 adds the product, the calendar, and the opportunity.
+# Finished Harborline project. Lesson 1 is people and accounts. Lesson 2 adds the product, the calendar, and the opportunity. Lesson 3 adds the subscription, the ARR bridge, and ASC 606 revenue.
 # Run from the repo root: corp-data-sim project run
 name: harborline
 version: "0.1.0"

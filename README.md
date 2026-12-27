@@ -54,7 +54,7 @@ cargo install rbt-datalake --version 0.13.0
 cargo run -p corp-data-sim -- project run
 ```
 
-`project run` executes `curriculum/harborline/project` with rbt and registers the Parquet under `hbl_analytics_prod_mart` in `stage`, `transform`, and `mart`. Lesson 1 writes `dim_employee`, `dim_user`, `dim_contact`, `tf_account`, and `dim_account`, as five pebbles in one project. Lesson 2 adds `dim_product`, `dim_date`, `tf_opportunity`, `fct_opportunity`, `fct_opportunity_line`, and `fct_opportunity_stage`. The exercises are `curriculum/harborline/lessons/01` and `curriculum/harborline/lessons/02`. Restart Snowflake after a project run to reload the catalog.
+`project run` executes `curriculum/harborline/project` with rbt and registers the Parquet under `hbl_analytics_prod_mart` in `stage`, `transform`, and `mart`. Lesson 1 writes `dim_employee`, `dim_user`, `dim_contact`, `tf_account`, and `dim_account`, as five pebbles in one project. Lesson 2 adds `dim_product`, `dim_date`, `tf_opportunity`, `fct_opportunity`, `fct_opportunity_line`, and `fct_opportunity_stage`. Lesson 3 adds `dim_subscription`, `fct_arr_month`, and `fct_revenue_month`. The exercises are `curriculum/harborline/lessons/01`, `curriculum/harborline/lessons/02`, and `curriculum/harborline/lessons/03`. Restart Snowflake after a project run to reload the catalog.
 
 ## Layout
 

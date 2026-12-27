@@ -23,7 +23,7 @@ Record the planning rounds that turn [[docs/goals/corporate-data-playground]] in
 
 ## In Progress
 
-- [/] Later Harborline lessons, each added to `curriculum/harborline/lessons/` as they are taught
+- [/] Later Harborline lessons, each added to `curriculum/harborline/lessons/` as they are taught. Lesson 3 is in. Partner fees, commissions, and cash are still ahead
 
 ## QA
 
@@ -55,6 +55,7 @@ Record the planning rounds that turn [[docs/goals/corporate-data-playground]] in
 - [x] Accept [[docs/adr/0015-curriculum-directories]]. A curriculum is `curriculum/<name>/`, with `lessons/NN` and `project/` inside it.
 - [x] Accept [[docs/adr/0016-alpine-and-htmx]]. `/` is the landing page, `/{curriculum}/` lists lessons, and `/{curriculum}/lessons/NN` is the workspace. Alpine.js and HTMX are vendored.
 - [x] Accept [[docs/adr/0017-lesson-git-and-marts]]. A lesson has `hbl_lessonNN_dev_mart` and `hbl_lessonNN_prod_mart`. The Developer IDE simulates a feature branch, one commit ritual per pebble, and a dev to prod release. Company-level feature → develop → main stays in the backlog.
+- [x] Accept [[docs/adr/0018-subscriptions-arr-and-asc-606]]. Lesson 3 is `dim_subscription`, `fct_arr_month`, and `fct_revenue_month`
 
 ## Cancelled
 

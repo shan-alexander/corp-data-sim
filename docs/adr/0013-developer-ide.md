@@ -7,7 +7,7 @@ aliases: [developer-ide]
 
 ## Status
 
-Accepted (2026-11-26). Steps inside a pebble, tutorial mode, and file commands are [[docs/adr/0014-lesson-steps]]. Curriculum directories are [[docs/adr/0015-curriculum-directories]]. The landing page, lesson URLs, and local page behavior are [[docs/adr/0016-alpine-and-htmx]]. The lesson git terminal and the two lesson marts are [[docs/adr/0017-lesson-git-and-marts]]. The lesson pane and the editor pane each fill the workspace height and scroll on their own. Save, Check YAML, and Run rbt stay at the top of the editor pane. YAML and SQL in the editor use a retro palette: mint keys, pink keywords, amber strings, and cyan numbers.
+Accepted (2026-11-26). Steps inside a pebble, tutorial mode, and file commands are [[docs/adr/0014-lesson-steps]]. Curriculum directories are [[docs/adr/0015-curriculum-directories]]. The landing page, lesson URLs, and local page behavior are [[docs/adr/0016-alpine-and-htmx]]. The lesson git terminal and the two lesson marts are [[docs/adr/0017-lesson-git-and-marts]]. The lesson pane and the editor pane each fill the workspace height and scroll on their own. Save, Check YAML, and Run rbt stay at the top of the editor pane. YAML and SQL in the editor use a retro palette: mint keys, pink keywords, amber strings, and cyan numbers. Lesson 3 is [[docs/adr/0018-subscriptions-arr-and-asc-606]].
 
 ## Context
 

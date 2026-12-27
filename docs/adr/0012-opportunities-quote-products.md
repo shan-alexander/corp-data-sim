@@ -7,7 +7,7 @@ aliases: [opportunities-and-products]
 
 ## Status
 
-Accepted (2026-11-26). Curriculum directories are [[docs/adr/0015-curriculum-directories]]. The lesson database named in the decision is the earlier single name. The two lesson marts are [[docs/adr/0017-lesson-git-and-marts]].
+Accepted (2026-11-26). Curriculum directories are [[docs/adr/0015-curriculum-directories]]. The lesson database named in the decision is the earlier single name. The two lesson marts are [[docs/adr/0017-lesson-git-and-marts]]. Subscriptions, ARR, and ASC 606 are [[docs/adr/0018-subscriptions-arr-and-asc-606]].
 
 ## Context
 

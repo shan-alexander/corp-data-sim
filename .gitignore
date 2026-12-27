@@ -6,6 +6,9 @@
 # Generated company runs
 /runs/
 
+# rbt run receipts
+.rbt/
+
 # Tutorial preference, the git simulation, and the curriculum profile
 curriculum/**/lessons/**/.cds/
 curriculum/**/.cds/

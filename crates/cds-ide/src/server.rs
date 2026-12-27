@@ -1670,6 +1670,8 @@ mod tests {
         assert!(index.contains("/harborline/lessons/01"));
         assert!(index.contains("/harborline/lessons/02"));
         assert!(index.contains("Products and opportunities"));
+        assert!(index.contains("/harborline/lessons/03"));
+        assert!(index.contains("Subscriptions, ARR, and ASC 606"));
 
         let lesson = app
             .clone()
